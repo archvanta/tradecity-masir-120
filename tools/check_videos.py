@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""هر ویدیو را با oEmbed یوتیوب بررسی می‌کند و عنوان اصلی را به‌روز می‌کند."""
+"""هر ویدیو را با oEmbed یوتیوب بررسی می‌کند و عنوان اصلی را به‌روز می‌کند.
+نتیجه در docs/VIDEO_CHECK_FA.md نوشته می‌شود."""
 import json, pathlib, time, datetime, urllib.request, urllib.parse, urllib.error
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
