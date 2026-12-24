@@ -28,8 +28,6 @@ for n,l in L.items():
     opts=[l.pop('right')]+l.pop('wrong'); order=[0,1,2]; random.Random(n*7+3).shuffle(order)
     l['options']=[opts[j] for j in order]; l['answer']=order.index(0); l['why']=l['why']
     words.append(len(' '.join([l['summary'],*l['body'],l['example'],l['use'],l['tip'],l['deep'],l['action'],l['q'],l['why']]).split()))
-    open(ROOT/f'content/lessons/lesson-{n:03d}.js','w',encoding='utf-8').write(
-      f'window.LESSONS=window.LESSONS||{{}};\nwindow.LESSONS[{n}]='+json.dumps(l,ensure_ascii=False,indent=1)+';\n')
 print('words min/avg/max',min(words),sum(words)//120,max(words))
 CHK='2026-12-24'
 def s(t,u,seen,note=''): return {'t':t,'u':u,'seen':seen,'note':note}
@@ -52,11 +50,5 @@ sources={
 }
 for l in L.values():
     for k in l['src']: assert k in sources,(l['n'],k)
-data={'checked':CHK,'chapters':chapters,'sources':sources,
-'playlists':[
-{'id':'p1','name':'تحلیل تکنیکال ۰ تا ۳۰','count':20,'url':'https://www.youtube.com/playlist?list=PLRZx7LpGZLGkOkVtf9MCYyygMYQ89v6Dk'},
-{'id':'p2','name':'تحلیل تکنیکال ۳۰ تا ۶۰','count':43,'url':'https://www.youtube.com/playlist?list=PLRZx7LpGZLGndRgtOCTfVJlxn_4Wh589M'},
-{'id':'p3','name':'تحلیل تکنیکال ۶۰ تا ۱۰۰','count':35,'url':'https://www.youtube.com/playlist?list=PLRZx7LpGZLGnXABmisKijEhwotw2uejyn'},
-{'id':'defi','name':'دیفای','count':107,'url':'https://www.youtube.com/playlist?list=PLRZx7LpGZLGnOO3BnSEqQJZlRPSWJvsca'}],
-'mainVideo':'https://www.youtube.com/watch?v=PxKafLQh3hs'}
-open(ROOT/'content/curriculum.js','w',encoding='utf-8').write('window.CURRICULUM='+json.dumps(data,ensure_ascii=False,indent=1)+';\n')
+for l in L.values(): l['sources']=[{'t':sources[k]['t'],'u':sources[k]['u']} for k in l.pop('src')]
+(ROOT/'data/lessons.js').write_text('window.LESSONS='+json.dumps(L,ensure_ascii=False,separators=(',',':'))+';\n',encoding='utf-8')

@@ -4,7 +4,9 @@
 import json, pathlib, time, datetime, urllib.request, urllib.parse, urllib.error
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-data = json.loads((ROOT / "content/videos.json").read_text(encoding="utf-8"))
+PREFIX = "window.TRADECITY_PLAYLISTS = "
+PATH = ROOT / "data/playlists.js"
+playlists = json.loads(PATH.read_text(encoding="utf-8")[len(PREFIX):].rstrip().rstrip(";"))
 
 def check(vid):
     url = "https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(
@@ -22,7 +24,7 @@ def check(vid):
     return 0, None
 
 rows, n, bad, unknown = [], 0, [], []
-for p in data["playlists"]:
+for p in playlists:
     for v in p["videos"]:
         n += 1
         code, info = check(v["id"])
@@ -43,12 +45,10 @@ for p in data["playlists"]:
 if len(unknown) > 20:
     raise SystemExit(f"بررسی ناموفق: {len(unknown)} ویدیو پاسخ نداد")
 today = datetime.date.today().isoformat()
-data["status"] = {"checked": today, "ok": n - len(bad) - len(unknown), "bad": bad, "unknown": unknown}
-(ROOT / "content/videos.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-(ROOT / "content/videos.js").write_text(
-    "window.VIDEOS=" + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
+ok = n - len(bad) - len(unknown)
+PATH.write_text(PREFIX + json.dumps(playlists, ensure_ascii=False, indent=1) + ";\n", encoding="utf-8")
 (ROOT / "docs/VIDEO_CHECK_FA.md").write_text(
-    f"# بررسی لینک ویدیوها\n\nتاریخ: {today} — {data['status']['ok']} در دسترس، {len(bad)} مشکل‌دار، {len(unknown)} نامشخص از {n}.\n\n"
+    f"# بررسی لینک ویدیوها\n\nتاریخ: {today} — {ok} در دسترس، {len(bad)} مشکل‌دار، {len(unknown)} نامشخص از {n}.\n\n"
     "این بررسی فقط در دسترس بودن و عنوان را می‌سنجد، نه محتوای ویدیو را.\n\n| # | ویدیو | وضعیت |\n|---|---|---|\n"
     + "\n".join(rows) + "\n", encoding="utf-8")
-print(data["status"])
+print({"ok": ok, "bad": bad, "unknown": unknown})

@@ -1,571 +1,665 @@
-/* مسیر ۱۲۰ — داده‌های کاربر فقط در همین مرورگر می‌ماند. تنها درخواست‌های بیرونی: تصویر و پخش‌کنندهٔ یوتیوب. */
-(function () {
-'use strict';
-var C = window.CURRICULUM;
-var V = window.VIDEOS;
-var ALL = [];
-V.playlists.forEach(function (p) { p.videos.forEach(function (v) { ALL.push({ i: ALL.length + 1, id: v.id, title: v.title, pl: p }); }); });
-var OLD_KEY = 'masir120-local-v1';
-var THEME_KEY = 'masir120-theme-v1';
-var KEY = 'masir120.v2';
-var main = document.getElementById('main');
-var dlg = document.getElementById('dlg');
-var storageOK = true;
-
-/* ---------- ابزارها ---------- */
-var nf = new Intl.NumberFormat('fa-IR', { useGrouping: false, maximumFractionDigits: 1 });
-function fa(n) { return nf.format(n); }
-function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function faDate(iso) { if (!iso) return ''; var p = iso.split('-'); return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(+p[0], p[1] - 1, +p[2])); }
-function toEnDigits(s) { return String(s).replace(/[۰-۹]/g, function (c) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(c); }).replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); }); }
-var toastTimer;
-function toast(msg) { var t = document.querySelector('.toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); t.textContent = ''; }, 3200); }
-
-/* ---------- وضعیت ---------- */
-function blank() { return { v: 1, day: 1, dates: {}, budget: 150, tasks: {}, watched: {}, practice: {}, journal: {}, rules: [], quiz: {}, marks: {}, final: {}, lastRoute: '' }; }
-function isObj(x) { return x && typeof x === 'object' && !Array.isArray(x); }
-function sanitize(raw) {
-  var s = blank();
-  if (!isObj(raw)) return s;
-  Object.keys(s).forEach(function (k) {
-    var v = raw[k];
-    if (v === undefined || v === null) return;
-    if (Array.isArray(s[k])) { if (Array.isArray(v)) s[k] = v.filter(isObj); }
-    else if (isObj(s[k])) { if (isObj(v)) s[k] = v; }
-    else if (typeof v === typeof s[k]) s[k] = v;
-  });
-  s.day = Math.min(120, Math.max(1, Math.round(s.day) || 1));
-  return s;
-}
-/* دادهٔ نسخهٔ قبلی خود کاربر (مسیر ۱۲۰ تک‌فایل) را به ساختار تازه می‌برد. */
-function migrate(o) {
-  var s = blank();
-  if (!isObj(o)) return s;
-  var videos = isObj(o.videos) ? o.videos : {}, days = isObj(o.days) ? o.days : {}, journal = isObj(o.journal) ? o.journal : {}, answers = isObj(o.answers) ? o.answers : {};
-  ALL.forEach(function (v) { if (videos[v.id]) s.watched[v.i] = today(); });
-  if (o.started && /^\d{4}-\d{2}-\d{2}$/.test(o.startDate)) {
-    var diff = Math.round((new Date(today() + 'T00:00:00') - new Date(o.startDate + 'T00:00:00')) / 86400000) + 1;
-    s.day = Math.min(120, Math.max(1, diff || 1));
+(() => {
+  "use strict";
+  const curriculum = Array.isArray(window.TC_CURRICULUM) ? window.TC_CURRICULUM : [];
+  const playlists = Array.isArray(window.TRADECITY_PLAYLISTS) ? window.TRADECITY_PLAYLISTS : [];
+  const allVideos = playlists.flatMap((list, listIndex) => (list.videos || []).map((video) => ({
+    id: video.id, title: video.title, url: video.url, listTitle: list.title, listIndex
+  })));
+  const STORAGE_KEY = "masir120-local-v1";
+  const main = document.getElementById("main-view");
+  const toast = document.getElementById("toast");
+  const titleNode = document.getElementById("page-title");
+  const dateNode = document.getElementById("today-date");
+  const titles = { landing: "مسیر ۱۲۰", dashboard: "امروز", path: "مسیر ۱۲۰ روزه", journal: "ژورنال من", resources: "منابع آموزشی", settings: "تنظیمات" };
+  function localDateString(date) {
+    date = date || new Date();
+    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
   }
-  var map = { chart: 'practice', finance: 'finance', journal: 'journal', review: 'review' };
-  Object.keys(days).forEach(function (d) {
-    var t = (days[d] && days[d].tasks) || {};
-    Object.keys(map).forEach(function (k) { if (t[k]) { s.tasks[d] = s.tasks[d] || {}; s.tasks[d][map[k]] = true; } });
-    if (days[d] && days[d].bookmarked) s.marks[d] = true;
-  });
-  Object.keys(journal).forEach(function (d) {
-    var j = journal[d] || {};
-    if (j.scenario || j.asset || j.invalidation) s.practice[d] = { main: j.scenario || '', asset: j.asset || '', tf: '', concept: j.concept || '', invalid: j.invalidation || '', notes: j.timeframe || '', savedAt: today() };
-    s.journal[d] = { traded: 'no', video: j.video || '', minutes: j.duration || '', concept: j.concept || '', clear: j.notes || '', savedAt: today() };
-  });
-  Object.keys(answers).forEach(function (d) { if (answers[d]) { var x = s.journal[d] || { traded: 'no', savedAt: today() }; x.private = 'پاسخ پرسش روز: ' + answers[d]; s.journal[d] = x; } });
-  return s;
-}
-function load() {
-  try { var t = localStorage.getItem(KEY); localStorage.setItem(KEY + '.probe', '1'); localStorage.removeItem(KEY + '.probe'); if (t) return sanitize(JSON.parse(t));
-    var old = localStorage.getItem(OLD_KEY); return old ? migrate(JSON.parse(old)) : blank(); }
-  catch (e) { storageOK = false; return blank(); }
-}
-var S = load();
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); return true; } catch (e) { storageOK = false; toast('ذخیره نشد. حافظهٔ مرورگر پر یا غیرفعال است؛ از «تنظیمات» پشتیبان بگیر.'); return false; } }
-/* حداکثر یک روزِ جدید در هر روز تقویمی؛ روز ازدست‌رفته رد نمی‌شود. */
-function syncDay() { if (S.day < 120 && S.dates[S.day] && today() > S.dates[S.day]) { S.day++; save(); } }
-function touch(d) { if (d === S.day && !S.dates[d]) S.dates[d] = today(); }
+  function defaults() {
+    return { started: false, startDate: localDateString(), activeDay: 1, view: "landing", hasSeenIntro: false, days: {}, videos: {}, journal: {}, answers: {}, quiz: {}, embedVisible: false, profile: { name: "", mode: "demo" } };
+  }
+  function load() {
+    try { return Object.assign(defaults(), JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}")); }
+    catch (error) { return defaults(); }
+  }
+  let state = load();
+  if (!state.hasSeenIntro) state.view = "landing";
+  function applyLanguage() {
+    document.documentElement.lang = "fa";
+    document.documentElement.dir = "rtl";
+    document.title = "مسیر ۱۲۰ | دفتر یادگیری مالی و ترید";
+  }
+  const THEME_KEY = "masir120-theme-v1";
+  function applyTheme(theme) {
+    const value = theme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = value;
+    try { localStorage.setItem(THEME_KEY, value); } catch (error) {}
+    const button = document.querySelector(".theme-toggle");
+    if (button) {
+      const dark = value === "dark";
+      button.setAttribute("aria-label", dark ? "تغییر به پوستهٔ روشن" : "تغییر به پوستهٔ تیره");
+      button.title = dark ? "پوستهٔ روشن" : "پوستهٔ تیره";
+      button.innerHTML = '<img src="assets/icons/' + (dark ? "sun" : "moon") + '.svg" alt="">';
+      if (button.dataset.themeReady === "true") {
+        button.classList.remove("is-changing");
+        void button.offsetWidth;
+        button.classList.add("is-changing");
+        window.setTimeout(() => button.classList.remove("is-changing"), 520);
+      }
+      button.dataset.themeReady = "true";
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = value === "dark" ? "#10131c" : "#f4f6fb";
+    applyLanguage();
+  }
+  let savedTheme = "light";
+  try { savedTheme = localStorage.getItem(THEME_KEY) || "light"; } catch (error) {}
+  applyTheme(savedTheme);
+  let toastTimer = 0;
+  let saveTimer = 0;
+  function save(show) {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        if (show) notify("تغییراتت روی همین دستگاه ذخیره شد.");
+      } catch (error) {
+        if (show) notify("ذخیرهٔ مرورگر در دسترس نیست؛ از خروجی پشتیبان استفاده کن.");
+      }
+      updateSidebar();
+    }, 100);
+  }
+  function notify(message) {
+    toast.textContent = message;
+    toast.dataset.state = /در دسترس نیست|تنظیم نشده|مسیر ۱۲۰ نیست/.test(message) ? "info" : "success";
+    toast.classList.add("is-visible");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("is-visible"), 2300);
+  }
+  function openAccountModal() {
+    if (document.querySelector(".auth-overlay")) return;
+    const profileName = state.profile && state.profile.name ? state.profile.name : "";
+    const overlay = document.createElement("div");
+    overlay.className = "auth-overlay";
 
-/* تصویرها در IndexedDB */
-var dbp;
-function db() {
-  if (!dbp) dbp = new Promise(function (ok, no) {
-    if (!window.indexedDB) return no(new Error('no-idb'));
-    var r = indexedDB.open('c120img', 1);
-    r.onupgradeneeded = function () { r.result.createObjectStore('img'); };
-    r.onsuccess = function () { ok(r.result); };
-    r.onerror = function () { no(r.error); };
-  });
-  return dbp;
-}
-function idb(mode, fn) { return db().then(function (d) { return new Promise(function (ok, no) { var tx = d.transaction('img', mode), rq = fn(tx.objectStore('img')); tx.oncomplete = function () { ok(rq && rq.result); }; tx.onerror = function () { no(tx.error); }; }); }); }
-var imgGet = function (k) { return idb('readonly', function (s) { return s.get(k); }); };
-var imgPut = function (k, v) { return idb('readwrite', function (s) { return s.put(v, k); }); };
-var imgDel = function (k) { return idb('readwrite', function (s) { return s.delete(k); }); };
-var imgClear = function () { return idb('readwrite', function (s) { return s.clear(); }); };
-function shrink(file) {
-  return new Promise(function (ok, no) {
-    var url = URL.createObjectURL(file), im = new Image();
-    im.onload = function () {
-      var k = Math.min(1, 1400 / Math.max(im.width, im.height)), c = document.createElement('canvas');
-      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.82));
+    overlay.innerHTML = '<section class="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="account-title"><div class="auth-glow" aria-hidden="true"></div><button class="auth-close" type="button" data-action="close-account" aria-label="بستن پنجره">×</button><div class="auth-heading"><img src="assets/icons/masir120-mark.svg" alt=""><div><span class="eyebrow">حساب یادگیری</span><h2 id="account-title">ورود و ساخت حساب</h2></div></div><div class="auth-status"><span class="auth-status-dot"></span><div><strong>حالت دمو فعال</strong><small>پیشرفت فعلاً فقط روی همین دستگاه ذخیره می‌شود.</small></div></div><label class="auth-label" for="demo-profile-name">نام نمایشی</label><input class="input auth-name-input" id="demo-profile-name" maxlength="32" placeholder="مثلاً امین" value="' + esc(profileName) + '"><button class="btn btn-primary auth-demo-button" type="button" data-action="save-demo-account">ادامه با حساب دمو</button><button class="btn btn-quiet auth-google-button" type="button" data-action="google-signin">ورود با Gmail <span>نیازمند تنظیمات</span></button><p class="auth-note">ورود واقعی گوگل هنوز فعال نیست؛ برای آن باید پروژهٔ Supabase و OAuth گوگل تنظیم شود. با دمو می‌توانی همین حالا از برنامه استفاده کنی.</p><div class="auth-security"><span>محلی</span> بدون ارسال اطلاعات به سرویس بیرونی</div></section>';
+    document.body.appendChild(overlay);
+    applyLanguage();
+    const input = document.getElementById("demo-profile-name");
+    if (input) input.focus({ preventScroll: true });
+  }
+  function closeAccountModal() {
+    const overlay = document.querySelector(".auth-overlay");
+    if (overlay) overlay.remove();
+  }
+  function esc(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function fa(value) { return Number(value).toLocaleString("fa-IR"); }
+  function formatDate(date) {
+    try { return new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long" }).format(date || new Date()); }
+    catch (error) { return new Intl.DateTimeFormat("fa-IR", { day: "numeric", month: "long" }).format(date || new Date()); }
+  }
+  function currentDay() {
+    if (!state.started) return 1;
+    const start = new Date(state.startDate + "T00:00:00");
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const base = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    return Math.max(1, Math.min(120, Math.floor((today - base) / 86400000) + 1));
+  }
+  function selectedDay() { return Math.max(1, Math.min(currentDay(), Number(state.activeDay) || currentDay())); }
+  function topic(day) { return curriculum.find((x) => x.day === day) || curriculum[day - 1] || null; }
+  function dayState(day) {
+    if (!state.days[day]) state.days[day] = { tasks: {}, complete: false };
+    if (!state.days[day].tasks) state.days[day].tasks = {};
+    return state.days[day];
+  }
+  function weekOf(day) { return Math.min(17, Math.max(1, Math.ceil(day / 7))); }
+  function weekCount(week) {
+    if (!allVideos.length) return 0;
+    const base = Math.floor(allVideos.length / 17);
+    const extra = allVideos.length % 17;
+    return base + (week <= extra ? 1 : 0);
+  }
+  function videoOffset(week) {
+    let count = 0;
+    for (let i = 1; i < week; i++) count += weekCount(i);
+    return count;
+  }
+  function videosInWeek(week) { return allVideos.slice(videoOffset(week), videoOffset(week) + weekCount(week)); }
+  function videoDue(day) {
+    if (day > 119) return false;
+    return ((day - 1) % 7) + 1 <= weekCount(weekOf(day));
+  }
+  function doneDays() { return Object.values(state.days).filter((x) => x && x.complete).length; }
+  function journalDays() {
+    return Object.values(state.journal).filter((x) => x && (x.scenario || x.notes || x.concept || x.asset || x.timeframe || x.video || x.duration)).length;
+  }
+  function videoDone(week) { return videosInWeek(week).filter((x) => state.videos[x.id]).length; }
+  function updateSidebar() {
+    const n = doneDays();
+    const pct = Math.round(n / 120 * 100);
+    document.getElementById("side-progress-label").textContent = fa(n) + " از ۱۲۰ روز";
+    document.getElementById("side-progress-pct").textContent = fa(pct) + "٪";
+    document.getElementById("side-progress-bar").style.width = pct + "%";
+    const meter = document.querySelector(".sidebar-progress .meter");
+    if (meter) meter.setAttribute("aria-valuenow", String(n));
+    const ring = document.querySelector(".topbar-actions .hero-progress");
+    if (ring) {
+      ring.title = fa(n) + " روز ثبت‌شده · " + fa(pct) + "٪";
+      ring.querySelector(".progress-ring").style.background = "conic-gradient(#7672ff " + pct + "%,rgba(118,114,255,.2) 0)";
+      ring.querySelector(".progress-ring-inner strong").textContent = fa(n);
+    }
+  }
+  function nav(view) {
+    if (!titles[view]) return;
+    if (view !== "landing") state.hasSeenIntro = true;
+    state.view = view;
+    save(false);
+    render();
+    main.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function taskRow(day, key, heading, detail, time, href) {
+    const link = href ? ' · <a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">تماشا در یوتیوب</a>' : "";
+    const checked = Boolean(dayState(day).tasks[key]);
+    const id = "task-" + day + "-" + key;
+    return '<div class="task-row"><input id="' + id + '" type="checkbox" data-task-day="' + day + '" data-task-key="' + key + '"' + (checked ? " checked" : "") + '><label for="' + id + '"><strong>' + esc(heading) + '</strong><small>' + esc(detail) + link + '</small></label><span class="task-time">' + esc(time) + "</span></div>";
+  }
+  function weekVideosHtml(week) {
+    const entries = videosInWeek(week);
+    if (!entries.length) return '<div class="mini-note">فهرست ویدئوها بارگذاری نشد.</div>';
+    return entries.map((video) => {
+      const checked = Boolean(state.videos[video.id]);
+      return '<div class="video-row"><input type="checkbox" id="video-' + esc(video.id) + '" data-video-id="' + esc(video.id) + '"' + (checked ? " checked" : "") + '><label for="video-' + esc(video.id) + '"><a href="' + esc(video.url) + '" target="_blank" rel="noopener noreferrer">' + esc(video.title) + '</a></label><small>' + (checked ? "دیده شد" : "بازکردن") + "</small></div>";
+    }).join("");
+  }
+  function lessonMore(l) {
+    const ps = l.body.map((text) => "<p>" + esc(text) + "</p>").join("");
+    const sources = l.sources.map((x) => '<li><a href="' + esc(x.u) + '" target="_blank" rel="noopener noreferrer">' + esc(x.t) + "</a></li>").join("");
+    return ps + '<p class="lesson-example"><strong>مثال:</strong> ' + esc(l.example) + '</p><div class="takeaway"><strong>نکتهٔ امروز:</strong> ' + esc(l.summary) + '</div><details class="lesson-more"><summary>بیشتر بخوان: کاربرد، دام رایج و تمرین</summary><p><strong>کاربرد:</strong> ' + esc(l.use) + "</p><p><strong>حواست باشد:</strong> " + esc(l.tip) + "</p><p>" + esc(l.deep) + "</p><p><strong>تمرین:</strong> " + esc(l.action) + '</p><p class="form-hint">منابع برای مطالعهٔ بیشتر</p><ul>' + sources + "</ul></details>";
+  }
+  function quizHtml(day, l) {
+    const chosen = state.quiz[day];
+    const done = chosen !== undefined;
+    const options = l.options.map((text, i) => {
+      const mark = !done ? "" : i === l.answer ? " is-right" : i === chosen ? " is-wrong" : "";
+      const label = mark === " is-right" ? " ✓" : mark === " is-wrong" ? " ✗" : "";
+      return '<button type="button" class="quiz-option' + mark + '" data-quiz-day="' + day + '" data-quiz-option="' + i + '" aria-pressed="' + (chosen === i) + '">' + esc(text) + label + "</button>";
+    }).join("");
+    const result = done ? '<p class="quiz-result">' + (chosen === l.answer ? "درست بود. " : "این‌بار نه. ") + esc(l.why) + "</p>" : "";
+    return '<div class="quiz" id="quiz-' + day + '"><strong>' + esc(l.q) + "</strong>" + options + '<div role="status">' + result + "</div></div>";
+  }
+  function lessonHtml(day) {
+    const item = topic(day);
+    if (!item) return "";
+    const answer = state.answers[day] || "";
+    const more = (window.LESSONS || {})[day];
+    const tag = day >= 90 ? '<span class="badge badge-warning">از روز ۹۰ به بعد · مسیر DeFi</span>' : '<span class="badge">مفهوم مالی روزانه</span>';
+    return '<article class="lesson-card" aria-labelledby="lesson-title"><div class="lesson-top"><div><div class="lesson-tag">روز ' + fa(day) + " از ۱۲۰ · " + esc(item.chapterTitle) + '</div><h3 id="lesson-title">' + esc(item.title) + "</h3></div>" + tag + '</div><div class="lesson-body"><p>' + esc(item.lesson) + '</p>' + (more ? lessonMore(more) : "") + '<div class="question-box"><label for="answer-' + day + '">پرسش یادآوری · اختیاری و بدون نمره</label><div class="form-hint">' + esc(item.question) + '</div><textarea class="textarea" id="answer-' + day + '" data-answer-day="' + day + '" placeholder="اگر دوست داشتی، پاسخ کوتاهت را اینجا نگه دار…">' + esc(answer) + '</textarea></div>' + (more ? quizHtml(day, more) : "") + '</div><div class="lesson-actions"><button class="btn btn-primary" type="button" data-toggle-task="' + day + '" data-task-key="finance">' + (dayState(day).tasks.finance ? "درس امروز ثبت شد" : "درس امروز را خواندم") + '</button><button class="btn btn-quiet" type="button" data-bookmark="' + day + '">' + (state.days[day] && state.days[day].bookmarked ? "حذف نشانک" : "ذخیره برای مرور") + "</button></div></article>";
+  }
+  function weeklyProgressStats() {
+    return Array.from({ length: 8 }, (_, index) => {
+      const first = index * 7 + 1;
+      const last = Math.min(120, first + 6);
+      let active = 0;
+      let finished = 0;
+      for (let d = first; d <= last; d++) {
+        const record = state.days[d];
+        const journal = state.journal[d];
+        const hasTask = Boolean(record && (record.complete || Object.values(record.tasks || {}).some(Boolean)));
+        const hasJournal = Boolean(journal && Object.values(journal).some((value) => typeof value === "string" && value.trim()));
+        if (hasTask || hasJournal) active++;
+        if (record && record.complete) finished++;
+      }
+      return { label: "هفته " + fa(index + 1), active, finished };
+    });
+  }
+  function progressChartMarkup(weeklyStats) {
+    const chartX = (index) => Math.round(58 + index * 91.4);
+    const chartY = (value) => Math.round(181 - (value / 7) * 136);
+    function smoothPath(key) {
+      const points = weeklyStats.map((point, index) => ({ x: chartX(index), y: chartY(point[key]) }));
+      if (!points.length) return "";
+      if (points.length === 1) return "M " + points[0].x + " " + points[0].y;
+      const slopes = points.slice(0, -1).map((point, index) => (points[index + 1].y - point.y) / (points[index + 1].x - point.x));
+      const tangents = points.map((point, index) => {
+        if (index === 0) return slopes[0];
+        if (index === points.length - 1) return slopes[slopes.length - 1];
+        const before = slopes[index - 1];
+        const after = slopes[index];
+        return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
+      });
+      return points.reduce((path, point, index) => {
+        if (index === 0) return "M " + point.x + " " + point.y;
+        const previous = points[index - 1];
+        const dx = point.x - previous.x;
+        const slope = slopes[index - 1];
+        let startTangent = tangents[index - 1];
+        let endTangent = tangents[index];
+        if (slope === 0) {
+          startTangent = 0;
+          endTangent = 0;
+        } else {
+          const alpha = startTangent / slope;
+          const beta = endTangent / slope;
+          const magnitude = alpha * alpha + beta * beta;
+          if (magnitude > 9) {
+            const scale = 3 / Math.sqrt(magnitude);
+            startTangent = scale * alpha * slope;
+            endTangent = scale * beta * slope;
+          }
+        }
+        const control1 = { x: previous.x + dx / 3, y: previous.y + startTangent * dx / 3 };
+        const control2 = { x: point.x - dx / 3, y: point.y - endTangent * dx / 3 };
+        return path + " C " + control1.x + " " + control1.y + ", " + control2.x + " " + control2.y + ", " + point.x + " " + point.y;
+      }, "");
+    }
+    const activePath = smoothPath("active");
+    const donePath = smoothPath("finished");
+    const baselineY = chartY(0);
+    const areaPath = activePath + " L " + chartX(weeklyStats.length - 1) + " " + baselineY + " L " + chartX(0) + " " + baselineY + " Z";
+    const grid = [0, 2, 4, 6].map((value) => '<g class="chart-gridline"><line x1="48" y1="' + chartY(value) + '" x2="710" y2="' + chartY(value) + '"></line><text x="33" y="' + (chartY(value) + 4) + '">' + fa(value) + '</text></g>').join("");
+    const xLabels = weeklyStats.map((point, index) => '<text class="chart-x-label" x="' + chartX(index) + '" y="207">' + fa(index + 1) + '</text>').join("");
+    return '<svg class="progress-chart" viewBox="0 0 740 220" role="img" aria-label="نمودار منحنی هفتگی روزهای دارای ثبت و روزهای کامل‌شده"><defs><linearGradient id="chart-area-gradient" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#625eff" stop-opacity=".2"></stop><stop offset="100%" stop-color="#625eff" stop-opacity="0"></stop></linearGradient></defs>' + grid + '<path class="chart-area" d="' + areaPath + '"></path><path class="chart-line chart-active" d="' + activePath + '"></path><path class="chart-line chart-finished" d="' + donePath + '"></path>' + weeklyStats.map((point, index) => '<circle class="chart-point chart-point-active" cx="' + chartX(index) + '" cy="' + chartY(point.active) + '" r="3.5"></circle><circle class="chart-point chart-point-finished" cx="' + chartX(index) + '" cy="' + chartY(point.finished) + '" r="3.5"></circle>').join("") + xLabels + '</svg>';
+  }
+  function completionButtonMarkup(complete) {
+    if (!complete) return "روز را کامل علامت بزن";
+    return '<svg class="success-state-icon" viewBox="0 0 24 24" aria-hidden="true"><circle class="success-state-ring" cx="12" cy="12" r="9"></circle><path class="success-state-check" d="m7.5 12.2 3 3 6-6.5"></path></svg><span>روز ثبت شد</span>';
+  }
+  function updateDashboardLive() {
+    updateSidebar();
+    if (state.view !== "dashboard") return;
+    const cards = main.querySelectorAll(".dashboard-stats .stat-card strong");
+    const day = selectedDay();
+    const week = weekOf(day);
+    const values = [fa(day) + ' <small>از ۱۲۰</small>', fa(doneDays()) + ' <small>روز</small>', fa(videoDone(week)) + ' <small>از ' + fa(weekCount(week)) + '</small>', fa(journalDays()) + ' <small>روز</small>'];
+    cards.forEach((card, index) => { if (values[index]) card.innerHTML = values[index]; });
+    const completionButton = main.querySelector('[data-action="complete-day"]');
+    if (completionButton) {
+      const complete = Boolean(dayState(day).complete);
+      completionButton.innerHTML = completionButtonMarkup(complete);
+      completionButton.classList.toggle("btn-light", complete);
+      completionButton.classList.toggle("btn-primary", !complete);
+    }
+    const chartWrap = main.querySelector(".chart-wrap");
+    if (chartWrap) {
+      const stats = weeklyProgressStats();
+      chartWrap.innerHTML = progressChartMarkup(stats) + (!stats.some((point) => point.active || point.finished) ? '<div class="chart-empty">با ثبت کارهای روزانه، روند اینجا ساخته می‌شود.</div>' : "");
+    }
+    applyLanguage();
+  }
+  function renderDashboard() {
+    const day = selectedDay();
+    const week = weekOf(day);
+    const completed = doneDays();
+    const pct = Math.round(completed / 120 * 100);
+    const due = videoDue(day);
+    const dayInWeek = ((day - 1) % 7) + 1;
+    const today = due ? videosInWeek(week)[dayInWeek - 1] : null;
+    const title = today ? "ویدئوی امروز: " + today.title : "مرور آموزش و تمرین هفتگی";
+    const detail = today ? "جلسهٔ " + fa(dayInWeek) + " از " + fa(weekCount(week)) + " این هفته" : "اگر جلسه‌ای باقی مانده، جبرانش کن؛ در غیر این صورت مفهوم را مرور کن";
+    const weekText = fa(videoDone(week)) + " از " + fa(weekCount(week)) + " ویدئوی این هفته";
+    const ds = dayState(day);
+    const intro = state.started ? "امروز روز " + fa(day) + " است؛ مسیر را با یک کار روشن ادامه بده." : "یک دورهٔ ۱۲۰روزه برای یادگیری، تمرین و ساختن روتین شخصی.";
+    const dayButton = state.started ? "ادامهٔ روز " + fa(day) : "شروع روز اول";
+    const dayAction = state.started ? "continue" : "start";
+    const recent = [];
+    Object.keys(state.days).map(Number).forEach((d) => {
+      const record = state.days[d];
+      if (record && record.complete) recent.push({ day: d, icon: "today.svg", title: "روز " + fa(d) + " کامل شد", detail: topic(d) ? topic(d).title : "ثبت برنامهٔ روزانه" });
+    });
+    Object.keys(state.journal).map(Number).forEach((d) => {
+      const entry = state.journal[d] || {};
+      const snippet = entry.scenario || entry.notes || entry.concept || entry.video;
+      if (snippet) recent.push({ day: d, icon: "report.svg", title: "ژورنال روز " + fa(d), detail: String(snippet).slice(0, 84) });
+    });
+    recent.sort((a, b) => b.day - a.day);
+    const recentMarkup = recent.length ? recent.slice(0, 4).map((item) => '<div class="activity-row"><span class="activity-icon"><img src="assets/icons/' + item.icon + '" alt=""></span><div><strong>' + esc(item.title) + '</strong><small>' + esc(item.detail) + '</small></div></div>').join("") : '<div class="empty-state activity-empty"><span class="empty-mark">۱</span><strong>شروع مسیر از امروز</strong><p>اولین کار یا ژورنالت که ثبت شود، اینجا می‌بینی.</p><button class="text-link" type="button" data-nav="journal">ثبت گزارش روز</button></div>';
+    const weeklyStats = weeklyProgressStats();
+    const chart = progressChartMarkup(weeklyStats);
+    const hasChartData = weeklyStats.some((point) => point.active || point.finished);
+    const defi = day >= 90 ? '<div class="callout" style="margin-top:14px"><span class="callout-mark" aria-hidden="true">۹۰</span><div><strong>مسیر DeFi از روز ۹۰</strong><p>ویدئو شروع یادگیری DeFi را از حوالی روز ۹۰ مطرح می‌کند. منابع این بخش همراه با توضیح ریسک‌ها ارائه می‌شوند.</p></div></div>' : "";
+    main.innerHTML =
+      `<section class="hero"><div class="hero-copy"><div class="eyebrow">${state.started ? "هفتهٔ " + fa(week) + " · روز " + fa(dayInWeek) : "شروع آرام و پیوسته"}</div><h2>${state.started ? "نظم، با قدم‌های کوچک ساخته می‌شود." : "یک مسیر روشن برای ۱۲۰ روز یادگیری."}</h2><p>${esc(intro)} مسیر اصلی شامل ویدئو، تمرین نمودار و ژورنال است؛ مفهوم مالی روزانه هم در بخش همراه قرار دارد.</p><div class="hero-actions"><button class="btn btn-primary" type="button" data-action="${dayAction}">${dayButton}</button><button class="btn btn-secondary" type="button" data-nav="path">دیدن برنامهٔ مسیر</button></div></div><div class="hero-progress"><div class="progress-ring" style="background:conic-gradient(var(--lime) ${pct}%,rgba(255,255,255,.14) 0)"><div class="progress-ring-inner"><strong>${fa(completed)}</strong><span>روز ثبت‌شده</span></div></div><small>${fa(pct)}٪ از مسیر ثبت شده</small></div></section>` +
+      '<section class="grid stats-grid dashboard-stats" aria-label="خلاصهٔ پیشرفت"><article class="stat-card"><div class="stat-top"><span>روز جاری</span><span class="stat-marker"><img src="assets/icons/today.svg" alt=""></span></div><strong>' + fa(day) + ' <small>از ۱۲۰</small></strong><p>از شروع چالش</p></article><article class="stat-card"><div class="stat-top"><span>روزهای کامل‌شده</span><span class="stat-marker"><img src="assets/icons/path.svg" alt=""></span></div><strong>' + fa(completed) + ' <small>روز</small></strong><p>از ۱۲۰ روز مسیر</p></article><article class="stat-card"><div class="stat-top"><span>ویدئوهای این هفته</span><span class="stat-marker"><img src="assets/icons/video.svg" alt=""></span></div><strong>' + fa(videoDone(week)) + ' <small>از ' + fa(weekCount(week)) + '</small></strong><p>جلسه‌های ثبت‌شده</p></article><article class="stat-card"><div class="stat-top"><span>روزهای ژورنال</span><span class="stat-marker"><img src="assets/icons/report.svg" alt=""></span></div><strong>' + fa(journalDays()) + ' <small>روز</small></strong><p>یادداشت‌های شخصی</p></article></section>' +
+      '<section class="panel chart-panel"><div class="panel-head"><div><h2>روند یادگیری</h2><p>روزهای دارای فعالیت و روزهای کامل‌شده در هشت هفتهٔ نخست</p></div><span class="badge badge-soft">هفته ۱ تا ۸</span></div><div class="chart-wrap">' + chart + (!hasChartData ? '<div class="chart-empty">با ثبت کارهای روزانه، روند اینجا ساخته می‌شود.</div>' : '') + '</div><div class="chart-legend"><span><i class="legend-dot legend-active"></i>روزهای دارای ثبت</span><span><i class="legend-dot legend-finished"></i>روزهای کامل‌شده</span></div></section>' +
+      '<div class="dashboard-grid"><section><div class="section-head"><div><h2>برنامهٔ امروز</h2><p>کارها را می‌توانی تیک بزنی و بعداً برگردی.</p></div><span class="badge">' + weekText + '</span></div><div class="panel"><div class="panel-head"><div><h2>کارهای فعال</h2><p>تمرین آموزشی است؛ لازم نیست معاملهٔ واقعی انجام بدهی.</p></div><span class="badge badge-soft">' + (state.started ? "روز " + fa(day) : "پیش‌نمایش روز اول") + '</span></div><div class="task-list">' +
+      taskRow(day, due ? "video" : "review", title, detail, due ? "۶۰–۹۰ دقیقه" : "مرور کوتاه", today && today.url) +
+      taskRow(day, "chart", "تمرین تحلیل روی یک نمودار", "فقط سناریو را ثبت کن؛ بازکردن پوزیشن لازم نیست.", "حدود ۳۰ دقیقه") +
+      taskRow(day, "finance", "مفهوم مالی روز", "یک مفهوم، یک مثال و یک پرسش یادآوری اختیاری", "حدود ۵–۷ دقیقه") +
+      taskRow(day, "journal", "ژورنال و گزارش روز", "روز بدون معامله را هم می‌توانی ثبت کنی.", "حدود ۲۰ دقیقه") +
+      '</div><div class="lesson-actions dashboard-actions"><button class="btn ' + (ds.complete ? "btn-light" : "btn-primary") + '" type="button" data-action="complete-day">' + completionButtonMarkup(ds.complete) + '</button><button class="btn btn-quiet" type="button" data-nav="journal">بازکردن ژورنال</button></div></div><div class="section-head"><div><h2>مفهوم مالی امروز</h2><p>پرسش روزانه برای یادآوری است، نه آزمون اجباری.</p></div><button class="text-link" type="button" data-nav="path">همهٔ مسیر</button></div>' + lessonHtml(day) + defi + '</section><aside><section class="panel"><div class="panel-head"><div><h2>ویدئوهای هفتهٔ ' + fa(week) + '</h2><p>از ' + fa(allVideos.length) + ' ویدئوی ثبت‌شده</p></div><span class="badge">' + weekText + '</span></div><div class="week-video-list">' + weekVideosHtml(week) + '</div><button class="text-link panel-link" type="button" data-nav="resources">مشاهدهٔ همهٔ منابع</button></section><section class="panel recent-panel"><div class="panel-head"><div><h2>فعالیت‌های اخیر</h2><p>آخرین روزهایی که ثبت کرده‌ای</p></div><button class="text-link" type="button" data-nav="journal">ژورنال</button></div><div class="activity-list">' + recentMarkup + '</div></section><div class="callout"><span class="callout-mark" aria-hidden="true">!</span><div><strong>تحلیل تمرینی با معامله فرق دارد.</strong><p>این وب‌اپ سیگنال نمی‌دهد و به صرافی یا حساب کاربری وصل نمی‌شود.</p></div></div><a class="dashboard-feature" href="https://www.youtube.com/playlist?list=PLRZx7LpGZLGnXABmisKijEhwotw2uejyn" target="_blank" rel="noopener noreferrer"><img src="assets/images/playlist-03-advanced.jpg" alt="کاور آموزش تحلیل تکنیکال ۶۰ تا ۱۰۰ از Trade City Pro"><span class="dashboard-feature-content"><small>ویدئوی منتخب · Trade City Pro</small><strong>آموزش تحلیل تکنیکال ۶۰ تا ۱۰۰</strong><em>ادامه در پلی‌لیست ↗</em></span></a></aside></div>';
+    const progress = main.querySelector(".hero-progress");
+    if (progress) {
+      const visual = document.createElement("div");
+      visual.className = "hero-visual";
+      visual.innerHTML = '<img src="assets/images/challenge-120-days-youtube.jpg" alt="thumbnail اصلی چالش ۱۲۰روزهٔ Trade City Pro"><a class="hero-brand-chip" href="https://leemeenal.app/video/120-day-trading-challenge/" target="_blank" rel="noopener noreferrer">TRADE CITY PRO <span>×</span> LEEMEENAL ↗</a>';
+      const topbarActions = document.querySelector(".topbar-actions");
+      if (topbarActions) {
+        const existingProgress = topbarActions.querySelector(".hero-progress");
+        if (existingProgress) existingProgress.replaceWith(progress);
+        else topbarActions.insertBefore(progress, topbarActions.firstChild);
+      }
+      main.querySelector(".hero").appendChild(visual);
+    }
+  }
+  function journalPage() {
+    const day = selectedDay();
+    const entry = state.journal[day] || {};
+    const keys = Object.keys(state.journal).map(Number).filter((d) => {
+      const value = state.journal[d] || {};
+      return value.scenario || value.notes || value.concept || value.asset || value.timeframe || value.video || value.duration;
+    }).sort((a, b) => b - a).slice(0, 10);
+    const history = keys.length ? keys.map((d) => {
+      const note = state.journal[d] || {};
+      const item = topic(d);
+      const snippet = note.scenario || note.notes || note.concept || note.video || note.duration || "ثبت روزانه";
+      return '<button class="task-row journal-history" type="button" data-open-day="' + d + '"><span class="chapter-number">' + fa(d) + '</span><span><strong>روز ' + fa(d) + " · " + esc(item ? item.title : "گزارش روز") + '</strong><small>' + esc(String(snippet).slice(0, 95)) + "</small></span></button>";
+    }).join("") : '<div class="empty-state"><div class="chapter-number" style="margin:auto">ژ</div><h3>هنوز گزارشی ثبت نکرده‌ای</h3><p>ثبت معامله‌نکردن هم بخشی از ژورنال است.</p></div>';
+    function field(key, label, placeholder, full, textarea) {
+      const value = esc(entry[key] || "");
+      const id = "journal-" + key;
+      const chartReference = key === "scenario" ? '<a class="analysis-reference" href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer"><img src="assets/images/tradingview-workspace.png" alt="نمونهٔ فضای نموداری TradingView"><span><strong>نمونهٔ محیط TradingView</strong><small>برای تمرین روی نمودار؛ این وب‌اپ به TradingView وصل نیست.</small><em>بازکردن TradingView ↗</em></span></a>' : "";
+      return '<div class="form-field ' + (full ? "full" : "") + '"><label for="' + id + '">' + label + "</label>" + chartReference + (textarea ?
+        '<textarea class="textarea" id="' + id + '" data-journal-field="' + key + '" placeholder="' + placeholder + '">' + value + "</textarea>" :
+        '<input class="input" id="' + id + '" data-journal-field="' + key + '" value="' + value + '" placeholder="' + placeholder + '">') + "</div>";
+    }
+    main.innerHTML = '<div class="page-intro"><div><h2>گزارش کار روزانه</h2><p>ویدئو، زمان، تحلیل و نتیجه را ثبت کن؛ داده‌ها در همین مرورگر می‌مانند.</p></div><span class="badge">' + fa(journalDays()) + " روز دارای یادداشت</span></div>" +
+      '<div class="journal-grid"><section class="panel"><div class="panel-head"><div><h2>گزارش روز ' + fa(day) + '</h2><p>' + esc(topic(day) ? topic(day).title : "") + '</p></div><span class="badge badge-soft">خصوصی · محلی</span></div><div class="form-grid">' +
+      field("video", "ویدئو", "عنوان یا پیوند ویدئوی امروز", true, false) +
+      field("duration", "زمان", "مثلاً ۹۰ دقیقه برای آموزش و تمرین", false, false) +
+      field("scenario", "تحلیل", "چه چیزی دیدی؟ سناریو و دلیلش را بنویس.", true, true) +
+      field("notes", "نتیجه", "چه یاد گرفتی؟ روز بدون معامله را هم می‌توانی ثبت کنی.", true, true) +
+      '<details class="journal-extra"><summary>جزئیات تکمیلی تحلیل</summary><div class="form-grid journal-extra-grid">' +
+      field("asset", "دارایی یا نمودار", "مثلاً BTC یا دارایی دیگر", true, false) +
+      field("timeframe", "بازهٔ زمانی", "مثلاً روزانه یا ۴ ساعته", true, false) +
+      field("concept", "مفهوم تمرین‌شده", "امروز کدام ایده را بررسی کردی؟", true, false) +
+      field("invalidation", "شرط بی‌اعتبارشدن تحلیل", "چه نشانه‌ای فرضیه‌ات را رد می‌کند؟", true, true) +
+      '</div></details><div class="form-field full"><label class="check-line"><input type="checkbox" data-no-trade="' + day + '"' + (entry.noTrade ? " checked" : "") + '> امروز معامله‌ای انجام ندادم</label><p class="form-hint">برای تکمیل ژورنال لازم نیست معاملهٔ واقعی انجام داده باشی.</p></div></div><div class="settings-actions"><button class="btn btn-quiet" type="button" data-action="save-journal">ذخیرهٔ گزارش</button><button class="btn btn-primary" type="button" data-nav="path">یادگیری</button><button class="btn btn-quiet" type="button" data-action="export">گرفتن نسخهٔ پشتیبان</button></div></section>' +
+      '<aside class="panel"><div class="panel-head"><div><h2>یادداشت‌های اخیر</h2><p>آخرین روزهایی که چیزی ثبت کرده‌ای</p></div></div><div class="task-list">' + history + "</div></aside></div>";
+  }
+  function resourcesPage() {
+    const coverNames = ["playlist-01-youtube.jpg", "playlist-02-youtube.jpg", "playlist-03-youtube.jpg"];
+    const coverTitles = ["شروع مسیر", "تحلیل تکنیکال", "مرحلهٔ پیشرفته"];
+    const cards = playlists.map((list, i) => '<article class="resource-card playlist-card"><a class="playlist-cover" href="' + esc(list.url) + '" target="_blank" rel="noopener noreferrer" aria-label="بازکردن ' + esc(list.title) + '"><img src="assets/images/' + coverNames[i % coverNames.length] + '" alt="تصویر کاور پلی‌لیست ' + esc(coverTitles[i % coverTitles.length]) + '" loading="lazy"><span class="playlist-cover-title">' + esc(coverTitles[i % coverTitles.length]) + '</span><span class="playlist-play" aria-hidden="true"><img src="assets/icons/play.svg" alt=""></span></a><div class="playlist-card-copy"><div class="lesson-tag">پلی‌لیست ' + fa(i + 1) + " · " + fa((list.videos || []).length) + ' ویدئو</div><h3>' + esc(list.title.replace(/^🎓\s*/, "")) + '</h3><p>جلسه‌های این مسیر در بخش هفتگی برنامه پیگیری می‌شوند.</p><a href="' + esc(list.url) + '" target="_blank" rel="noopener noreferrer">بازکردن پلی‌لیست</a></div></article>').join("");
+    const embed = state.embedVisible ? '<div class="video-frame"><iframe title="ویدئوی معرفی چالش ۱۲۰روزه" src="https://www.youtube-nocookie.com/embed/PxKafLQh3hs?rel=0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>' : "";
+    main.innerHTML = '<div class="page-intro"><div><h2>ویدئو، ابزار و لینک‌ها</h2><p>پیوندهای آموزشی و ابزارهایی که در مسیر یادگیری به کار می‌آیند.</p></div><span class="badge badge-soft">لینک‌های بیرونی</span></div><div class="resource-grid">' +
+      '<article class="resource-card"><div class="resource-card-copy resource-main-copy"><div class="lesson-tag">منبع اصلی · Trade City Pro × لیمینال</div><h3>چالش ۱۲۰ روزه ترید از صفر تا صد از مبتدی تا پیشرفته</h3><p>ویدئوی معرفی چالش و روتین یادگیری، تمرین و ژورنال‌نویسی.</p><a class="video-cover-link" href="https://leemeenal.app/video/120-day-trading-challenge/" target="_blank" rel="noopener noreferrer"><img class="video-cover" src="assets/images/challenge-120-days-youtube.jpg" alt="thumbnail اصلی چالش ۱۲۰روزهٔ Trade City Pro"></a><div class="source-links"><button class="btn btn-light" type="button" data-action="toggle-embed">' + (state.embedVisible ? "پنهان‌کردن ویدئو" : "نمایش ویدئو") + '</button> <a href="https://www.youtube.com/watch?v=PxKafLQh3hs" target="_blank" rel="noopener noreferrer">YouTube</a> <a href="https://leemeenal.app/video/120-day-trading-challenge/" target="_blank" rel="noopener noreferrer">صفحه در لیمینال</a></div>' + embed + "</div></article>" + cards +
+      '<article class="resource-card"><a class="resource-art resource-art-photo" href="https://www.youtube.com/playlist?list=PLRZx7LpGZLGnOO3BnSEqQJZlRPSWJvsca" target="_blank" rel="noopener noreferrer"><img src="assets/images/playlist-02-market.png" alt="تصویر آموزشی دربارهٔ ارز دیجیتال و دارایی‌های رمزارزی"><span>DEFI · WEB3</span></a><div class="resource-card-copy"><div class="lesson-tag">از روز ۹۰ به بعد</div><h3>آموزش DeFi</h3><p>مفاهیم غیرمتمرکز را همراه با ریسک قرارداد هوشمند، استیبل‌کوین، نگه‌داری و نقدشوندگی بررسی کن.</p><a href="https://www.youtube.com/playlist?list=PLRZx7LpGZLGnOO3BnSEqQJZlRPSWJvsca" target="_blank" rel="noopener noreferrer">بازکردن پلی‌لیست DeFi</a></div></article>' +
+      '<article class="resource-card"><a class="resource-art resource-art-chart" href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" aria-label="بازکردن TradingView"><img class="resource-chart-cover" src="assets/images/tradingview-workspace.png" alt="تصویر محیط نموداری TradingView"><span>نمونهٔ محیط تمرین</span></a><div class="resource-card-copy"><div class="lesson-tag">ابزار تمرین</div><h3>TradingView</h3><p>برای مشاهدهٔ نمودار و تمرین تحلیلی. این وب‌اپ وارد حساب تو نمی‌شود و سفارشی ثبت نمی‌کند.</p><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">بازکردن TradingView</a></div></article></div>' +
+      '<section class="social-section"><div class="section-head"><div><h2>شبکه‌های رسمی Trade City Pro</h2><p>ویدئوها، خبرها و مسیرهای ارتباطی مرتبط با برنامهٔ یادگیری</p></div><span class="badge badge-soft">کانال‌های رسمی</span></div><div class="social-grid">' +
+      '<a class="social-card social-youtube" href="https://youtube.com/@TradeCityPro" target="_blank" rel="noopener noreferrer"><span class="social-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="4" fill="currentColor"/><path d="m10 8.5 5.5 3.5-5.5 3.5z" fill="#fff"/></svg></span><span class="social-copy"><small>YouTube</small><strong>@TradeCityPro</strong><em>ویدئوها و آموزش‌ها ↗</em></span></a>' +
+      '<a class="social-card social-instagram" href="https://instagram.com/TradeCityPro" target="_blank" rel="noopener noreferrer"><span class="social-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17.7" cy="6.6" r="1.2" fill="currentColor"/></svg></span><span class="social-copy"><small>Instagram</small><strong>TradeCityPro</strong><em>پست‌ها و اطلاع‌رسانی ↗</em></span></a>' +
+      '<a class="social-card social-telegram" href="https://t.me/tradecity_pro" target="_blank" rel="noopener noreferrer"><span class="social-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 4-3.1 16-6.1-4.7-3.4 3.2.6-5.7L18 6.4 7.4 12.7 3 11.2 21 4Z" fill="currentColor" stroke="currentColor" stroke-linejoin="round"/><path d="m8.9 12.8 9.2-6.4-6.3 8.9" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="social-copy"><small>Telegram</small><strong>tradecity_pro</strong><em>کانال تلگرام ↗</em></span></a>' +
+      '<a class="social-card social-bot" href="https://t.me/Leemeenal_bot" target="_blank" rel="noopener noreferrer"><span class="social-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5h8a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v3M5 10H3.5v4H5m14-4h1.5v4H19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="11" r="1" fill="currentColor"/><circle cx="15" cy="11" r="1" fill="currentColor"/><path d="M9 14.5h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="social-copy"><small>ربات LEEMEENAL</small><strong>@Leemeenal_bot</strong><em>گفت‌وگو با ربات ↗</em></span></a>' +
+      '<a class="social-card social-linktree" href="https://linktr.ee/tradecitypro" target="_blank" rel="noopener noreferrer"><span class="social-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="6" cy="11" r="2" fill="currentColor"/><circle cx="18" cy="11" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/><path d="M12 7v10M7.5 9.5l3 2M16.5 9.5l-3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="social-copy"><small>همهٔ مسیرها</small><strong>Linktree</strong><em>راه‌های ارتباطی کانال ↗</em></span></a>' +
+      '</div></section>' +
+      '<div class="section-head"><div><h2>یادداشت دربارهٔ پیوندها</h2><p>این نسخه از فهرست عمومی پلی‌لیست‌ها snapshot گرفته است.</p></div></div><div class="callout"><span class="callout-mark" aria-hidden="true">i</span><div><strong>برنامهٔ درسی به منابع بیرونی وابسته است.</strong><p>اگر ویدئویی حذف یا جابه‌جا شد، فهرست این نسخه را می‌توان به‌روزرسانی کرد. پخش ویدئو با درخواست خودت آغاز می‌شود.</p></div></div>';
+  }
+  function settingsPage() {
+    main.innerHTML = '<div class="page-intro"><div><h2>تنظیمات و داده‌ها</h2><p>شروع دوره و نگهداری پیشرفت را مدیریت کن.</p></div><span class="badge badge-soft">محلی</span></div><div class="settings-grid">' +
+      '<section class="panel"><div class="panel-head"><div><h2>تاریخ شروع چالش</h2><p>روز جاری با توجه به تاریخ انتخابی محاسبه می‌شود.</p></div></div><div class="form-field"><label for="start-date">تاریخ شروع</label><input class="input" type="date" id="start-date" value="' + esc(state.startDate) + '"></div><p class="form-hint">تاریخ پیشنهادی ویدئو ۲۴ دسامبر ۲۰۲۶ بوده است؛ می‌توانی روز دیگری انتخاب کنی.</p><div class="settings-actions"><button class="btn btn-primary" type="button" data-action="start">' + (state.started ? "ثبت تاریخ و ادامه" : "شروع از این تاریخ") + '</button></div><hr class="divider"><div class="callout"><span class="callout-mark" aria-hidden="true">i</span><div><strong>ارسال خودکار در این نسخه فعال نیست.</strong><p>این صفحه برنامهٔ امروز را نشان می‌دهد، اما پیام روزانه بیرون از مرورگر نمی‌فرستد.</p></div></div></section>' +
+      '<section class="panel"><div class="panel-head"><div><h2>پشتیبان‌گیری</h2><p>داده‌ها را بین دستگاه‌ها خودت منتقل کن.</p></div></div><p class="no-data">یادداشت‌ها و وضعیت تکمیل فقط در همین مرورگر ذخیره می‌شوند. فایل پشتیبان شامل متن ژورنال توست؛ آن را فقط در جای امن نگه دار.</p><div class="settings-actions"><button class="btn btn-light" type="button" data-action="export">دانلود پشتیبان JSON</button><button class="btn btn-quiet" type="button" data-action="import">بازیابی از فایل</button><input type="file" id="import-file" accept=".json,application/json" hidden></div><hr class="divider"><h3 style="font-size:13px">پاک‌کردن داده‌ها</h3><p class="no-data">این کار وضعیت، یادداشت‌ها و پیشرفت را از مرورگر فعلی پاک می‌کند.</p><button class="btn btn-quiet" type="button" data-action="reset">پاک‌کردن پیشرفت این مرورگر</button></section></div>';
+    document.getElementById("start-date").addEventListener("change", (event) => {
+      state.startDate = event.target.value || localDateString();
+      save(true);
+    });
+  }
+  function exportData() {
+    const blob = new Blob([JSON.stringify({ exportDate: new Date().toISOString(), course: "مسیر ۱۲۰", data: state }, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "masir120-backup-" + localDateString() + ".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    notify("فایل پشتیبان آماده شد.");
+  }
+  function importData(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const plain = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+      let data = null;
+      try { data = JSON.parse(reader.result).data; } catch (error) {}
+      if (!plain(data) || !plain(data.days) || !plain(data.journal)) { notify("این فایل، پشتیبان مسیر ۱۲۰ نیست."); return; }
+      if (!window.confirm("اطلاعات این مرورگر با فایل پشتیبان جایگزین شود؟")) return;
+      const next = Object.assign(defaults(), data);
+      ["days", "videos", "journal", "answers", "quiz", "profile"].forEach((key) => { if (!plain(next[key])) next[key] = defaults()[key]; });
+      ["days", "journal"].forEach((key) => Object.keys(next[key]).forEach((d) => { if (!plain(next[key][d])) delete next[key][d]; }));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(next.startDate)) next.startDate = localDateString();
+      next.view = "settings";
+      state = next;
+      save(false);
+      render();
+      notify("پشتیبان بازیابی شد.");
     };
-    im.onerror = function () { URL.revokeObjectURL(url); no(new Error('bad-image')); };
-    im.src = url;
-  });
-}
-
-/* ---------- برنامه ---------- */
-function weekOf(d) { return Math.ceil(d / 7); }
-function chapterOf(d) { return C.chapters.filter(function (c) { return c.days.indexOf(d) > -1; })[0]; }
-function videoFor(d) {
-  if (d > 119) return null;
-  var w = weekOf(d), dow = (d - 1) % 7 + 1, per = w <= 13 ? 6 : 5;
-  if (dow > per) return null;
-  var i = w <= 13 ? (w - 1) * 6 + dow : 78 + (w - 14) * 5 + dow;
-  return ALL[i - 1] || null;
-}
-function ytUrl(v) { return 'https://www.youtube.com/watch?v=' + v.id + '&list=' + v.pl.url.split('list=')[1]; }
-function thumb(v) { return '<img src="https://i.ytimg.com/vi/' + v.id + '/hqdefault.jpg" alt="" loading="lazy" data-thumb>'; }
-var PLAY = '<span class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg></span>';
-function tasksFor(d) {
-  var v = videoFor(d), dow = (d - 1) % 7 + 1, short = S.budget <= 60, list = [];
-  if (d === 120) list.push({ k: 'final', title: 'جمع‌بندی و خودارزیابی', m: 40, src: 'برآورد ما', desc: 'مرور ۱۷ هفته، ژورنال و قوانینت.', href: '#/final', cta: 'بازکردن جمع‌بندی' });
-  if (v) list.push({ k: 'video', title: 'ویدیوی ' + fa(v.i) + ' از ۹۸', m: 30, src: 'هر ویدیو ۲۰ تا ۴۰ دقیقه (گفتهٔ سازنده)', desc: v.title, ext: ytUrl(v) });
-  else if (d < 120) list.push({ k: 'review', title: dow === 7 ? 'مرور هفته و قوانین ریسک' : 'روز جبران و مرور', m: short ? 15 : 30, src: 'برآورد ما', desc: 'ویدیوی تازه‌ای نداری. ویدیوهای مانده را ببین، ژورنال هفته را بخوان و یک قانون را بازبینی کن.', href: '#/risk', cta: 'قوانین من' });
-  list.push({ k: 'practice', title: 'تمرین مفهوم روی یک نمودار', m: short ? 10 : 40, src: 'برآورد ما', desc: 'همان مفهوم ویدیو را روی یک نمودار نقدشونده پیدا کن. معاملهٔ واقعی لازم نیست.' });
-  list.push({ k: 'analysis', title: 'تحلیل مکتوب و سناریو', m: short ? 10 : 20, src: 'برآورد ما', desc: 'سناریوی اصلی، جایگزین و شرط بی‌اعتباری.', href: '#/practice/' + d, cta: 'نوشتن تحلیل' });
-  list.push({ k: 'journal', title: 'ژورنال و گزارش روز', m: short ? 5 : 15, src: 'برآورد ما', desc: 'حتی اگر معامله‌ای نکرده‌ای.', href: '#/journal/' + d, cta: 'نوشتن ژورنال', noTrade: true });
-  list.push({ k: 'finance', title: 'مفهوم مالی روز ' + fa(d), m: short ? 3 : 6, src: short ? 'نسخهٔ خلاصه' : '۵ تا ۷ دقیقه (گفتهٔ سازنده)', desc: 'یک مفهوم کوتاه با پرسش اختیاری.', href: '#/lesson/' + d, cta: 'خواندن درس' });
-  if (d >= 90 && d < 120) list.push({ k: 'defi', title: 'دیفای: یک گام با بررسی ریسک', m: 20, src: 'برآورد ما؛ اختیاری', desc: defiStage(d).title, href: '#/defi', cta: 'بخش دیفای', optional: true });
-  return list;
-}
-function isDone(d, k) { if (k === 'video') { var v = videoFor(d); return !!(v && S.watched[v.i]); } return !!(S.tasks[d] && S.tasks[d][k]); }
-function setDone(d, k, val) {
-  if (k === 'video') { var v = videoFor(d); if (v) { if (val) S.watched[v.i] = today(); else delete S.watched[v.i]; } }
-  else { S.tasks[d] = S.tasks[d] || {}; if (val) S.tasks[d][k] = true; else delete S.tasks[d][k]; }
-  if (val) touch(d);
-}
-function dayState(d) {
-  var list = tasksFor(d).filter(function (t) { return !t.optional; }), n = list.filter(function (t) { return isDone(d, t.k); }).length;
-  return n === 0 ? 'open' : n === list.length ? 'full' : 'part';
-}
-/* تقسیم کارها بر زمان در دسترس */
-function fitPlan(list) {
-  var order = S.budget <= 30 ? ['final', 'journal', 'finance', 'practice', 'analysis', 'video', 'review', 'defi'] : ['final', 'video', 'review', 'journal', 'finance', 'practice', 'analysis', 'defi'];
-  var left = S.budget, core = {};
-  order.forEach(function (k) { list.forEach(function (t) { if (t.k === k && !t.optional && t.m <= left) { core[k] = true; left -= t.m; } }); });
-  return core;
-}
-function backlog() { var out = []; for (var d = 1; d < S.day; d++) { var v = videoFor(d); if (v && !S.watched[v.i]) out.push({ d: d, v: v }); } return out; }
-
-/* ---------- تکه‌های مشترک ---------- */
-function ledger() {
-  var cells = '', full = 0, part = 0;
-  for (var d = 1; d <= 120; d++) {
-    var c = d <= S.day ? dayState(d) : 'future';
-    if (c === 'full') full++; if (c === 'part') part++;
-    cells += '<span class="cell ' + (c === 'future' ? '' : c) + (d === S.day ? ' now' : '') + '"></span>';
+    reader.readAsText(file);
   }
-  return '<div class="ledger" role="img" aria-label="نقشهٔ ۱۲۰ روز: روز فعلی ' + fa(S.day) + '، ' + fa(full) + ' روز کامل و ' + fa(part) + ' روز نیمه‌کاره">' + cells + '</div>' +
-    '<div class="legend" aria-hidden="true"><span><i class="cell full"></i>کامل</span><span><i class="cell part"></i>بخشی</span><span><i class="cell open now"></i>امروز</span><span><i class="cell"></i>پیش‌رو</span></div>';
-}
-function dayPicker(base, d) {
-  var o = '';
-  for (var i = S.day; i >= 1; i--) o += '<option value="' + i + '"' + (i === d ? ' selected' : '') + '>روز ' + fa(i) + (i === S.day ? ' (امروز)' : '') + '</option>';
-  return '<label class="f">روز<select data-daypick="' + base + '">' + o + '</select></label>';
-}
-function field(name, label, val, opts) {
-  opts = opts || {};
-  var hint = opts.hint ? '<small>' + opts.hint + '</small>' : '';
-  if (opts.area) return '<label class="f">' + label + hint + '<textarea name="' + name + '">' + esc(val) + '</textarea></label>';
-  if (opts.options) return '<label class="f">' + label + hint + '<select name="' + name + '">' + opts.options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(val || '') === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>';
-  return '<label class="f">' + label + hint + '<input type="' + (opts.type || 'text') + '" name="' + name + '" value="' + esc(val) + '"' + (opts.ph ? ' placeholder="' + esc(opts.ph) + '"' : '') + (opts.ltr ? ' dir="ltr"' : ' dir="auto"') + '></label>';
-}
-
-function vrow(v, d) {
-  var done = !!S.watched[v.i], future = d > S.day;
-  return '<li class="vrow' + (done ? ' is-done' : '') + '" data-q="' + esc((v.title + ' ' + v.i + ' ' + fa(v.i)).toLowerCase()) + '">' +
-    '<label class="tickbox"><input type="checkbox" data-watch="' + v.i + '" data-d="' + d + '"' + (done ? ' checked' : '') + '><span class="sr">دیدم: ویدیوی ' + fa(v.i) + '</span></label>' +
-    '<a class="vthumb" href="' + ytUrl(v) + '" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">' + thumb(v) + '</a>' +
-    '<div><a class="title" href="' + ytUrl(v) + '" target="_blank" rel="noopener noreferrer">' + esc(v.title) + '</a><small>ویدیوی ' + fa(v.i) + '، برنامهٔ روز ' + fa(d) + (done ? '، دیده‌شده' : future ? '، پیش‌رو' : '') + '</small></div></li>';
-}
-function dayOfVideo(i) { return i <= 78 ? Math.floor((i - 1) / 6) * 7 + (i - 1) % 6 + 1 : 91 + Math.floor((i - 79) / 5) * 7 + (i - 79) % 5 + 1; }
-function weekStrip() {
-  var w = weekOf(S.day), a = (w - 1) * 7 + 1, h = '<ul class="weekstrip">';
-  var names = { full: 'کامل', part: 'بخشی', open: 'انجام‌نشده' };
-  for (var d = a; d <= Math.min(a + 6, 120); d++) {
-    var st = d <= S.day ? dayState(d) : 'future';
-    var inner = '<strong>' + fa(d) + '</strong><small>' + (videoFor(d) ? 'ویدیو' : d === 120 ? 'پایان' : 'مرور') + '</small>';
-    h += '<li>' + (d <= S.day ? '<a class="box ' + st + (d === S.day ? ' now' : '') + '" href="#/today/' + d + '" aria-label="روز ' + fa(d) + '، ' + names[st] + '">' + inner + '</a>' : '<span class="box future">' + inner + '</span>') + '</li>';
+  function renderLanding() {
+    main.innerHTML = `
+      <section class="landing-hero">
+        <div class="landing-copy">
+          <div class="landing-overline"><span class="landing-live-dot"></span>بر پایهٔ چالش ۱۲۰روزهٔ Trade City Pro · پروژهٔ مستقل</div>
+          <h2>از ویدئو تا تمرین، با یک مسیر روشن</h2>
+          <p>مسیر روشن ۱۲۰روزه برای یادگیری، تمرین و ثبت پیشرفت. برنامهٔ روزانه، ویدئوهای کانال، تمرین نمودار و ژورنال شخصی را در یک فضای فارسی دنبال کن.</p>
+          <div class="landing-actions">
+            <button class="btn btn-primary" type="button" data-action="enter-dashboard">ورود به داشبورد</button>
+            <button class="btn btn-secondary" type="button" data-nav="resources">دیدن منابع آموزشی</button>
+          </div>
+          <div class="landing-stats">
+            <div><strong>${fa(120)}</strong><span>روز یادگیری</span></div>
+            <div><strong>${fa(allVideos.length)}</strong><span>ویدئوی آموزشی</span></div>
+            <div><strong>${fa(curriculum.length || 120)}</strong><span>مفهوم مالی</span></div>
+          </div>
+        </div>
+        <div class="landing-visual">
+          <div class="landing-photo-main"><img src="assets/images/challenge-120-days-youtube.jpg" alt="کاور واقعی چالش ۱۲۰روزهٔ Trade City Pro" fetchpriority="high"><span class="landing-photo-chip">TRADE CITY PRO <i>×</i> LEEMEENAL</span></div>
+          <a class="landing-photo-secondary" href="https://www.youtube.com/playlist?list=PLRZx7LpGZLGnXABmisKijEhwotw2uejyn" target="_blank" rel="noopener noreferrer"><img src="assets/images/playlist-03-advanced.jpg" alt="نمونهٔ آموزش تحلیل تکنیکال ۶۰ تا ۱۰۰"><span>آموزش تحلیل تکنیکال · ۶۰ تا ۱۰۰</span></a>
+          <div class="landing-day-chip"><span>۱۲۰</span><small>روز، قدم‌به‌قدم</small></div>
+        </div>
+      </section>
+      <section class="landing-method" id="landing-method">
+        <div class="landing-section-heading"><span class="landing-kicker">A CLEAR ROUTINE</span><h2>چطور در این مسیر پیش می‌روی؟</h2><p>یک برنامهٔ روشن، تمرین امن و ثبت پیشرفت در یک جا.</p></div>
+        <div class="landing-feature-grid">
+          <article class="landing-feature-card"><span class="landing-feature-icon"><img src="assets/icons/today.svg" alt=""></span><div class="landing-feature-number">۰۱</div><h3>برنامهٔ روزانه</h3><p>ویدئو، تمرین نمودار و یک قدم کوتاه برای امروز.</p><span class="landing-feature-line"></span></article>
+          <article class="landing-feature-card"><span class="landing-feature-icon"><img src="assets/icons/chart.svg" alt=""></span><div class="landing-feature-number">۰۲</div><h3>تمرین نمودار</h3><p>سناریو را ثبت کن؛ برای یادگیری لازم نیست معاملهٔ واقعی انجام بدهی.</p><span class="landing-feature-line"></span></article>
+          <article class="landing-feature-card"><span class="landing-feature-icon"><img src="assets/icons/report.svg" alt=""></span><div class="landing-feature-number">۰۳</div><h3>ژورنال شخصی</h3><p>زمان، ایده و نتیجه را در یک گزارش خصوصی نگه دار.</p><span class="landing-feature-line"></span></article>
+        </div>
+      </section>
+      <section class="landing-course">
+        <div class="landing-course-copy"><span class="landing-kicker">TRADE CITY PRO · LEARNING PATH</span><h2>مسیر یادگیری تو آماده است</h2><p>وارد امروز شو و با اولین قدم مسیرت را شروع کن. ویدئوها را ببین، تمرین‌ها را ثبت کن و روند خودت را در داشبورد دنبال کن.</p><button class="btn btn-primary" type="button" data-action="enter-dashboard">ورود به داشبورد</button></div>
+        <a class="landing-course-image" href="https://www.youtube.com/playlist?list=PLRZx7LpGZLGkOkVtf9MCYyygMYQ89v6Dk" target="_blank" rel="noopener noreferrer"><img src="assets/images/playlist-01-youtube.jpg" alt="کاور واقعی پلی‌لیست شروع آموزش تحلیل تکنیکال" loading="lazy"><span>شروع از پایه · پلی‌لیست آموزشی</span></a>
+      </section>`;
   }
-  return h + '</ul>';
-}
-
-/* ---------- صفحه‌ها ---------- */
-function viewToday(arg) {
-  var d = clampDay(arg), isNow = d === S.day, list = tasksFor(d), core = fitPlan(list), ch = chapterOf(d), v = videoFor(d);
-  var total = list.filter(function (t) { return !t.optional; }).reduce(function (a, t) { return a + t.m; }, 0);
-  var done = list.filter(function (t) { return isDone(d, t.k); }).length;
-  var w = weekOf(d), next = list.filter(function (t) { return !isDone(d, t.k) && core[t.k]; })[0], bl = backlog();
-  var h = '<h1>' + (isNow ? 'امروز' : 'مرور روز ' + fa(d)) + '</h1>' +
-    '<div class="dayline"><span class="daymark">' + fa(d) + '</span><span class="muted">از ۱۲۰<br>' + (d === 120 ? 'روز جمع‌بندی' : 'هفتهٔ ' + fa(w) + '، ' + esc(ch.title)) + '</span><div class="meter" role="progressbar" aria-label="کارهای این روز" aria-valuemin="0" aria-valuemax="' + list.length + '" aria-valuenow="' + done + '"><span style="width:' + Math.round(done / list.length * 100) + '%"></span></div><span class="small muted">' + fa(done) + ' از ' + fa(list.length) + ' کار</span></div>';
-  if (!storageOK) h += '<div class="note danger"><p>این مرورگر اجازهٔ ذخیره نمی‌دهد؛ با بستن صفحه نوشته‌ها پاک می‌شوند.</p></div>';
-  if (isNow && S.day === 1 && !S.dates[1]) h += '<div class="note"><p><strong>از همین‌جا شروع کن.</strong> با اولین تیک، امروز روز ۱ ثبت می‌شود و روز بعد فردا باز می‌شود. اگر روزی نیامدی، چیزی رد نمی‌شود. <a href="' + C.mainVideo + '" target="_blank" rel="noopener noreferrer">ویدیوی معرفی چالش را ببین</a>.</p></div>';
-  var resume = next ? '<button class="btn primary" data-act="resume" data-d="' + d + '">ادامه از آخرین فعالیت</button>' : '<span class="status done">کارهای اصلی این روز تمام شد</span>';
-  if (v) {
-    var media = location.protocol === 'file:'
-      ? '<a class="hero-media" href="' + ytUrl(v) + '" target="_blank" rel="noopener noreferrer" aria-label="تماشای ویدیو در یوتیوب">' + thumb(v) + PLAY + '</a>'
-      : '<button type="button" class="hero-media" data-act="play" data-v="' + v.i + '" aria-label="پخش ویدیوی امروز همین‌جا">' + thumb(v) + PLAY + '</button>';
-    h += '<section class="hero">' + media + '<div class="hero-body"><p class="small muted">ویدیوی ' + fa(v.i) + ' از ۹۸</p><h2 dir="auto">' + esc(v.title) + '</h2><div class="row">' + resume + '<a class="btn" href="' + ytUrl(v) + '" target="_blank" rel="noopener noreferrer">تماشا در یوتیوب</a></div></div></section>';
-  } else h += '<div class="row">' + resume + '</div>';
-  h += '<h2>کارهای این روز</h2><label class="f">چقدر وقت داری؟<select data-budget>' + [[150, '۲ تا ۲٫۵ ساعت (پیشنهاد سازندهٔ ویدئو)'], [90, 'حدود ۹۰ دقیقه'], [60, 'حدود ۱ ساعت'], [30, 'حدود ۳۰ دقیقه']].map(function (o) { return '<option value="' + o[0] + '"' + (S.budget === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><small>جمع کارها حدود ' + fa(total) + ' دقیقه است. زمان ویدیو و درس از گفتهٔ سازنده است؛ بقیه برآورد.</small></label>';
-  h += '<ul class="tasks">' + list.map(function (t) {
-    var dn = isDone(d, t.k);
-    return '<li class="task' + (dn ? ' is-done' : '') + '" id="task-' + t.k + '"><label class="tick"><input type="checkbox" data-task="' + t.k + '" data-d="' + d + '"' + (dn ? ' checked' : '') + '><span class="sr">انجام شد: ' + esc(t.title) + '</span></label><div>' +
-      '<h3>' + esc(t.title) + '</h3><p class="small muted">حدود ' + fa(t.m) + ' دقیقه' + (!core[t.k] ? ' <span class="status opt">اگر وقت داشتی</span>' : '') + '</p><p' + (t.k === 'video' ? ' dir="auto"' : '') + '>' + esc(t.desc) + '</p><div class="row">' +
-      (t.ext ? '<a class="btn" href="' + t.ext + '" target="_blank" rel="noopener noreferrer">بازکردن ویدیو</a>' : '') +
-      (t.href ? '<a class="btn" href="' + t.href + '">' + t.cta + '</a>' : '') +
-      (t.noTrade && !dn ? '<button class="btn" data-act="notrade" data-d="' + d + '">امروز معامله نکردم</button>' : '') +
-      '</div></div></li>';
-  }).join('') + '</ul>';
-  h += '<h2>این هفته</h2>' + weekStrip();
-  if (bl.length) h += '<p class="small"><a href="#/videos">' + fa(bl.length) + ' ویدیو از روزهای قبل مانده</a>؛ هر وقت فرصت شد ببین.</p>';
-  h += '<h2>دفتر ۱۲۰ روز</h2>' + ledger() + dayPicker('today', d);
-  return h;
-}
-
-function viewPath() {
-  var h = '<h1>مسیر ۱۲۰ روزه</h1><p class="muted">هفته‌های ۱ تا ۱۳ شش ویدیو، هفته‌های ۱۴ تا ۱۷ پنج ویدیو، و روز ۱۲۰ جمع‌بندی.</p>';
-  for (var w = 1; w <= 18; w++) {
-    var a = (w - 1) * 7 + 1, b = Math.min(w * 7, 120), tot = 0, seen = 0, rows = '', titles = [];
-    for (var d = a; d <= b; d++) { var v = videoFor(d); if (v) { tot++; if (S.watched[v.i]) seen++; rows += vrow(v, d); } }
-    var cur = w === weekOf(S.day);
-    var last = Math.min(b, S.day), open = a <= S.day;
-    h += '<details class="week" data-week="' + w + '"' + (cur ? ' open' : '') + '><summary><strong>' + (w === 18 ? 'روز پایانی' : 'هفتهٔ ' + fa(w)) + '</strong><span class="muted small">روز ' + fa(a) + (b > a ? ' تا ' + fa(b) : '') + (tot ? '، ' + fa(seen) + ' از ' + fa(tot) + ' ویدیو' : '') + '</span>' + (cur ? '<span class="status">هفتهٔ فعلی</span>' : '') + '</summary>' +
-      (rows ? '<ul class="vlist">' + rows + '</ul>' : '<p>خودارزیابی و جمع‌بندی دوره.</p>') +
-      (open ? '<div class="row">' + Array.apply(null, Array(last - a + 1)).map(function (_, i) { return '<a class="btn" href="#/today/' + (a + i) + '">روز ' + fa(a + i) + '</a>'; }).join('') + '</div>' : '') + '</details>';
+  function render() {
+    const view = titles[state.view] ? state.view : "dashboard";
+    const shell = document.querySelector(".app-shell");
+    if (shell) shell.classList.toggle("landing-mode", view === "landing");
+    document.body.classList.toggle("landing-screen", view === "landing");
+    titleNode.textContent = titles[view];
+    dateNode.textContent = formatDate();
+    document.querySelectorAll("[data-nav]").forEach((button) => button.classList.toggle("is-active", button.dataset.nav === view));
+    if (view === "landing") renderLanding();
+    else if (view === "dashboard") renderDashboard();
+    else if (view === "path") renderPath();
+    else if (view === "journal") journalPage();
+    else if (view === "resources") resourcesPage();
+    else if (view === "settings") settingsPage();
+    else {
+      state.view = "dashboard";
+      renderDashboard();
+    }
+    const avatar = document.querySelector(".avatar");
+    if (avatar) avatar.textContent = ((state.profile && state.profile.name) || "م").trim().charAt(0) || "م";
+    updateSidebar();
+    applyLanguage();
+    animateView();
   }
-  h += '<h2>فصل‌های درس مالی</h2><ol>' + C.chapters.map(function (c) { return '<li>' + esc(c.title) + ' <span class="muted small">(روز ' + fa(c.days[0]) + ' تا ' + fa(c.days[c.days.length - 1]) + ')</span></li>'; }).join('') + '</ol>';
-  return h;
-}
-
-var SOCIAL = [['یوتیوب Trade City Pro', 'https://youtube.com/@TradeCityPro'], ['اینستاگرام', 'https://instagram.com/TradeCityPro'], ['کانال تلگرام', 'https://t.me/tradecity_pro'], ['صفحهٔ چالش در لیمینال', 'https://leemeenal.app/video/120-day-trading-challenge/'], ['TradingView برای تمرین', 'https://www.tradingview.com/']];
-function viewVideos() {
-  var h = '<h1>ویدیوها</h1><p class="muted">' + fa(Object.keys(S.watched).length) + ' از ۹۸ ویدیو دیده شده.</p>' +
-    '<label class="f">جست‌وجو در عنوان‌ها<input type="search" data-search placeholder="مثلاً فیبوناچی یا RSI" dir="auto"></label>';
-  V.playlists.forEach(function (p, k) {
-    var list = ALL.filter(function (v) { return v.pl === p; });
-    var cur = videoFor(S.day), isCur = cur ? cur.pl === p : k === 0;
-    h += '<details class="week"' + (isCur ? ' open' : '') + '><summary><strong>تحلیل تکنیکال ' + p.name + '</strong><span class="muted small">' + fa(list.length) + ' ویدیو</span></summary><ul class="vlist">' + list.map(function (v) { return vrow(v, dayOfVideo(v.i)); }).join('') + '</ul><p><a href="' + p.url + '" target="_blank" rel="noopener noreferrer">بازکردن کل پلی‌لیست</a></p></details>';
-  });
-  h += '<h2>پیوندها</h2><div class="cards">' + SOCIAL.map(function (x) { return '<a class="card" href="' + x[1] + '" target="_blank" rel="noopener noreferrer"><strong>' + x[0] + '</strong><span class="small muted">پیوند بیرونی</span></a>'; }).join('') + '</div>';
-  return h;
-}
-
-var lessonCache = window.LESSONS = window.LESSONS || {};
-function loadLesson(n) {
-  if (lessonCache[n]) return Promise.resolve(lessonCache[n]);
-  return new Promise(function (ok, no) {
-    var s = document.createElement('script');
-    s.src = 'content/lessons/lesson-' + String(n).padStart(3, '0') + '.js';
-    s.onload = function () { lessonCache[n] ? ok(lessonCache[n]) : no(new Error('empty')); };
-    s.onerror = function () { s.remove(); no(new Error('load')); };
-    document.head.appendChild(s);
-  });
-}
-function viewLesson(arg) {
-  var d = clampDay(arg);
-  return loadLesson(d).then(function (l) {
-    var short = S.budget <= 60, ans = S.quiz[d], done = isDone(d, 'finance'), ch = chapterOf(d);
-    var h = '<article class="lesson"><p class="muted">روز ' + fa(d) + ' از ۱۲۰ — ' + esc(ch.title) + '</p><h1>' + esc(l.fa) + '</h1><p><span class="en" lang="en">' + esc(l.en) + '</span></p>' +
-      '<div class="row"><button class="btn" data-act="mark" data-d="' + d + '" aria-pressed="' + !!S.marks[d] + '">' + (S.marks[d] ? 'نشان‌شده' : 'نشان کردن') + '</button></div>' +
-      '<blockquote><strong>خلاصه:</strong> ' + esc(l.summary) + '</blockquote>';
-    var full = l.body.map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') +
-      '<h2>مثال</h2><p>' + esc(l.example) + '</p><h2>کجا به کار می‌آید</h2><p>' + esc(l.use) + '</p><h2>عمیق‌تر</h2><p>' + esc(l.deep) + '</p>';
-    h += short ? '<details class="panel"><summary>خواندن متن کامل</summary>' + full + '</details>' : full;
-    h += '<div class="note"><p><strong>نکتهٔ امروز:</strong> ' + esc(l.tip) + '</p></div>';
-    h += '<form class="panel" data-form="quiz" data-d="' + d + '"><fieldset><legend>پرسش فهم (اختیاری)</legend><p>' + esc(l.q) + '</p>' +
-      l.options.map(function (o, i) { return '<label class="choice"><input type="radio" name="a" value="' + i + '"' + (ans === i ? ' checked' : '') + '>' + esc(o) + '</label>'; }).join('') +
-      '</fieldset><button class="btn">بررسی پاسخ</button><div role="status">' + (ans === undefined ? '' : '<p><strong>' + (ans === l.answer ? 'درست است.' : 'این گزینه دقیق نیست. پاسخ: ' + esc(l.options[l.answer])) + '</strong> ' + esc(l.why) + '</p>') + '</div></form>';
-    h += '<h2>یک کار کوچک</h2><p>' + esc(l.action) + '</p>';
-    h += '<div class="row"><button class="btn primary" data-act="read" data-d="' + d + '" aria-pressed="' + done + '">' + (done ? 'خوانده شد (برای برداشتن بزن)' : 'این درس را خواندم') + '</button><a class="btn" href="#/today/' + d + '">بازگشت به کارهای روز</a></div>';
-    h += '<h2>منبع برای مطالعهٔ بیشتر</h2><ul>' + l.src.map(function (k) { var s = C.sources[k]; return '<li><a href="' + s.u + '" target="_blank" rel="noopener noreferrer">' + esc(s.t) + '</a> <span class="small muted">' + (s.seen ? 'بررسی پیوند: ' + faDate(C.checked) : 'پیوند در این بررسی باز نشده') + '</span></li>'; }).join('') + '</ul><p class="small muted">منبع‌ها مرجع موضوعی‌اند؛ تک‌تک جمله‌های درس با آن‌ها تطبیق داده نشده است. مثال‌ها فرضی‌اند.</p></article>';
-    h += dayPicker('lesson', d);
-    var mk = Object.keys(S.marks).map(Number).filter(function (n) { return n <= S.day; });
-    if (mk.length) h += '<h2>درس‌های نشان‌شده</h2><div class="row">' + mk.map(function (n) { return '<a class="btn" href="#/lesson/' + n + '">روز ' + fa(n) + '</a>'; }).join('') + '</div>';
-    return h;
-  }).catch(function () { return '<h1>درس باز نشد</h1><p>فایل این درس پیدا نشد. مطمئن شو پوشهٔ <span class="en">content/lessons</span> کنار برنامه است (فایل zip را کامل باز کن).</p>'; });
-}
-
-function viewPractice(arg) {
-  var d = clampDay(arg), p = S.practice[d] || {}, v = videoFor(d);
-  var h = '<h1>تمرین تحلیل نمودار</h1><div class="note"><p><strong>این تمرین است، نه معامله.</strong> برای تکمیلش هیچ پوزیشنی باز نکن.</p></div>' + dayPicker('practice', d) +
-    (v ? '<p class="muted">ویدیوی این روز: <span dir="auto">' + esc(v.title) + '</span></p>' : '') +
-    '<form data-form="practice" data-d="' + d + '">' +
-    field('asset', 'دارایی', p.asset, { ph: 'مثلاً BTC/USDT', ltr: true, hint: 'سازنده برای تمرین، دارایی پرمعامله‌ای مثل بیت‌کوین را پیشنهاد می‌کند.' }) +
-    field('tf', 'بازهٔ زمانی', p.tf, { options: [['', 'انتخاب کن'], ['15m', '۱۵ دقیقه'], ['1h', '۱ ساعته'], ['4h', '۴ ساعته'], ['1d', 'روزانه'], ['1w', 'هفتگی']] }) +
-    field('concept', 'مفهوم تمرین‌شده', p.concept, {}) +
-    field('main', 'سناریوی اصلی', p.main, { area: true, hint: 'اگر چه اتفاقی بیفتد، چه انتظاری داری؟' }) +
-    field('alt', 'سناریوی جایگزین', p.alt, { area: true }) +
-    field('reason', 'دلیل و شواهد', p.reason, { area: true }) +
-    field('invalid', 'شرط بی‌اعتبار شدن تحلیل', p.invalid, { area: true, hint: 'چه چیزی ببینی می‌فهمی اشتباه کرده‌ای؟' }) +
-    field('link', 'پیوند نمودار (اختیاری)', p.link, { type: 'url', ltr: true }) +
-    field('notes', 'یادداشت', p.notes, { area: true }) +
-    '<label class="f">تصویر نمودار (اختیاری)<small>روی همین دستگاه و با اندازهٔ کوچک‌شده ذخیره می‌شود.</small><input type="file" name="img" accept="image/*"></label><div id="imgbox"></div>' +
-    '<div class="row"><button class="btn primary">ذخیرهٔ تحلیل</button></div></form>';
-  var keys = Object.keys(S.practice).map(Number).sort(function (a, b) { return b - a; });
-  h += '<h2>تحلیل‌های قبلی</h2>' + (keys.length ? '<ul>' + keys.map(function (k) { var x = S.practice[k]; return '<li><a href="#/practice/' + k + '">روز ' + fa(k) + '</a> <span class="muted">' + esc([x.asset, x.concept].filter(Boolean).join(' — ')) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">هنوز تحلیلی ذخیره نکرده‌ای. فرم بالا را پر کن تا این‌جا بیاید.</p>');
-  return h;
-}
-function showImage(d) {
-  var box = document.getElementById('imgbox'); if (!box) return;
-  imgGet(String(d)).then(function (src) {
-    if (!src || !/^data:image\//.test(src) || !document.body.contains(box)) return;
-    box.innerHTML = '<img class="thumb" alt="تصویر نمودار روز ' + fa(d) + '"><div class="row"><button type="button" class="btn danger" data-act="delimg" data-d="' + d + '">حذف تصویر</button></div>';
-    box.querySelector('img').src = src;
-  }).catch(function () { box.innerHTML = '<p class="muted">ذخیرهٔ تصویر در این مرورگر در دسترس نیست؛ از پیوند یا یادداشت استفاده کن.</p>'; });
-}
-
-function viewJournal(arg) {
-  var d = clampDay(arg), j = S.journal[d] || {}, v = videoFor(d), yes = j.traded === 'yes';
-  var h = '<h1>ژورنال و گزارش روز</h1><p class="muted">خصوصی است و فقط روی همین دستگاه می‌ماند. به هیچ‌جا ارسال نمی‌شود.</p>' + dayPicker('journal', d) +
-    '<form data-form="journal" data-d="' + d + '"><fieldset><legend>امروز معامله داشتی؟</legend>' +
-    '<label class="choice"><input type="radio" name="traded" value="no"' + (!yes ? ' checked' : '') + '>امروز معامله نکردم</label>' +
-    '<label class="choice"><input type="radio" name="traded" value="yes"' + (yes ? ' checked' : '') + '>معامله داشتم (آزمایشی یا واقعی)</label></fieldset>' +
-    '<div id="tradefields"' + (yes ? '' : ' hidden') + '>' +
-    field('kind', 'نوع', j.kind, { options: [['paper', 'کاغذی یا آزمایشی'], ['real', 'واقعی']] }) +
-    field('tasset', 'دارایی', j.tasset, { ltr: true }) +
-    field('why', 'دلیل ورود', j.why, { area: true }) +
-    field('risk', 'ریسک برنامه‌ریزی‌شده و حد ضرر', j.risk, { area: true }) +
-    field('result', 'نتیجه', j.result, { options: [['open', 'هنوز باز'], ['win', 'سود'], ['loss', 'زیان'], ['even', 'سربه‌سر']] }) +
-    field('rules', 'به قوانین خودت پایبند بودی؟', j.rules, { options: [['', 'انتخاب کن'], ['yes', 'بله'], ['part', 'تا حدی'], ['no', 'نه']] }) + '</div>' +
-    '<h2>گزارش کوتاه</h2>' +
-    field('video', 'امروز چه ویدیویی دیدم؟', j.video !== undefined ? j.video : (v && S.watched[v.i] ? 'ویدیوی ' + fa(v.i) + ' — ' + v.title : ''), {}) +
-    field('concept', 'چه مفهومی تمرین شد؟', j.concept !== undefined ? j.concept : (S.practice[d] || {}).concept, {}) +
-    field('minutes', 'چند دقیقه وقت گذاشتم؟', j.minutes, { type: 'text', ltr: true }) +
-    field('clear', 'چه چیزی روشن شد؟', j.clear, { area: true }) +
-    field('unclear', 'چه چیزی هنوز نامعلوم است؟', j.unclear, { area: true }) +
-    field('private', 'یادداشت خصوصی', j.private, { area: true }) +
-    '<div class="row"><button class="btn primary">ذخیرهٔ ژورنال</button></div></form>';
-  var keys = Object.keys(S.journal).map(Number).sort(function (a, b) { return b - a; }), c = { win: 0, loss: 0, even: 0, open: 0 }, nt = 0;
-  keys.forEach(function (k) { var x = S.journal[k]; if (x.traded === 'yes') c[x.result] = (c[x.result] || 0) + 1; else nt++; });
-  h += '<h2>سابقه</h2>' + (keys.length ? '<p>' + fa(nt) + ' روز بدون معامله. معامله‌ها: ' + fa(c.win) + ' سود، ' + fa(c.loss) + ' زیان، ' + fa(c.even) + ' سربه‌سر، ' + fa(c.open) + ' باز.</p><p class="small muted">تعداد برد و باخت به‌تنهایی کیفیت روش را نشان نمی‌دهد؛ اندازهٔ سود و زیان و هزینه هم مهم است.</p><ul>' + keys.map(function (k) { var x = S.journal[k]; return '<li><a href="#/journal/' + k + '">روز ' + fa(k) + '</a> <span class="muted">' + (x.traded === 'yes' ? 'با معامله' : 'بدون معامله') + (x.savedAt ? '، ' + faDate(x.savedAt) : '') + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">اولین گزارشت را بالا بنویس؛ روز بدون معامله هم گزارش دارد.</p>');
-  return h;
-}
-
-var RULE_Q = ['پیش از هر تصمیم چه چیزی را باید نوشته باشم؟', 'در چه شرایطی اصلاً وارد نمی‌شوم؟', 'کجا می‌فهمم سناریوام باطل است؟', 'چه افتی باعث مکث و بازبینی من می‌شود؟', 'وقتی عصبانی، خسته یا هیجان‌زده‌ام چه می‌کنم؟', 'چه پولی هرگز وارد ریسک نمی‌شود؟'];
-function viewRisk() {
-  var h = '<h1>قوانین ریسک من</h1><p>قانون‌ها را خودت می‌نویسی و در طول دوره اصلاح می‌کنی. عدد مشترکی وجود ندارد که برای همه مناسب باشد.</p>' +
-    '<form data-form="rule"><label class="f">قانون تازه<small>می‌توانی از این پرسش‌ها شروع کنی.</small><textarea name="text" required></textarea></label><div class="row"><button class="btn primary">افزودن قانون</button></div></form>' +
-    '<details class="panel"><summary>پرسش‌های کمکی</summary><ul>' + RULE_Q.map(function (q) { return '<li>' + q + '</li>'; }).join('') + '</ul></details>';
-  h += S.rules.length ? '<ol>' + S.rules.map(function (r, i) { return '<li><p>' + esc(r.text) + '</p><div class="row"><span class="small muted">' + faDate(r.at) + '</span><button class="btn" data-act="editrule" data-i="' + i + '">ویرایش</button><button class="btn danger" data-act="delrule" data-i="' + i + '">حذف</button></div></li>'; }).join('') + '</ol>' : '<p class="muted">هنوز قانونی نداری. اولی می‌تواند دربارهٔ «چه پولی هرگز وارد ریسک نمی‌شود» باشد.</p>';
-  h += '<h2>چهار چیزی که باید بشناسی</h2><h3>اهرم</h3><p>سود و زیان را روی کل موقعیت حساب می‌کند. با اهرم بالا یک حرکت کوچک می‌تواند سرمایهٔ درگیر را از بین ببرد.</p>' +
-    '<h3>افت سرمایه (Drawdown)</h3><p>هرچه افت بزرگ‌تر باشد، رشد لازم برای برگشت نامتناسب‌تر می‌شود:</p><div class="table-wrap"><table><thead><tr><th scope="col">افت</th><th scope="col">رشد لازم برای برگشت</th></tr></thead><tbody><tr><td>۱۰٪</td><td>حدود ۱۱٪</td></tr><tr><td>۲۰٪</td><td>۲۵٪</td></tr><tr><td>۵۰٪</td><td>۱۰۰٪</td></tr><tr><td>۸۰٪</td><td>۴۰۰٪</td></tr></tbody></table></div>' +
-    '<h3>اندازهٔ موقعیت</h3><p>رابطهٔ پایه: تعداد ≈ مبلغی که حاضری ببازی ÷ فاصلهٔ ورود تا حد ضرر. لغزش و هزینه می‌توانند زیان را بیشتر کنند.</p>' +
-    '<h3>تحمل زیان</h3><p>دو چیز است: وضع مالی‌ات چقدر تاب می‌آورد و خودت چقدر آرام می‌مانی. محتاطانه‌ترِ این دو را ملاک بگیر.</p>';
-  return h;
-}
-
-var DEFI = [
-  { from: 90, title: 'پایه: دیفای چیست و دارایی کجا نگه داشته می‌شود', body: ['دیفای یعنی خدمات مالی مثل مبادله و وام که با قراردادهای هوشمند روی بلاکچین اجرا می‌شوند، بدون اینکه بانک واسط باشد.', 'در کیف پول غیرامانی کلید دست خودت است؛ گم شدنش معمولاً برگشت ندارد. در سرویس امانی، ریسک شرکت نگه‌دارنده را داری.', 'عبارت بازیابی و کلید خصوصی را هیچ‌جا وارد نکن و به هیچ‌کس نده. این برنامه هرگز آن‌ها را نمی‌خواهد.'], ask: ['کلید دست کیست؟', 'اگر دستگاهم گم شود چه می‌شود؟'] },
-  { from: 97, title: 'استیبل‌کوین و خطر جدا شدن از قیمت مرجع', body: ['استیبل‌کوین هدفش ثبات است، نه تضمین ثبات. ممکن است از مرجع جدا شود (depeg).', 'پشتوانه، امکان بازخرید، مسدود شدن آدرس و وضعیت قانونی را جدا بررسی کن.', 'گزارش نهاد بانکداری اروپا در نوامبر ۲۰۲۶ (به نقل منبع خبری) کاربرد استیبل‌کوین در دیفای را با احتمال زیان دارایی و افشای ناکافی همراه دانسته است.'], ask: ['پشتوانه‌اش چیست و چه کسی تأییدش کرده؟', 'اگر ۱۰٪ جدا شود چه بر سرم می‌آید؟'] },
-  { from: 104, title: 'ریسک قرارداد هوشمند، دستکاری و نقدشوندگی', body: ['کد ممکن است خطا داشته باشد و حسابرسی همهٔ خطاها را پیدا نمی‌کند. پل‌های بین شبکه‌ای ریسک اضافه دارند.', 'قیمت مرجع (اوراکل) یا بازار کم‌عمق ممکن است دستکاری شود. در وام‌دهی، افت وثیقه می‌تواند به فروش اجباری برسد.', 'تأمین نقدشوندگی ممکن است نسبت به نگه داشتن ساده نتیجهٔ بدتری بدهد (زیان ناپایدار). برداشت هم همیشه فوری نیست.'], ask: ['بازده از کجا می‌آید؟', 'اگر همه همزمان بخواهند خارج شوند چه می‌شود؟'] },
-  { from: 111, title: 'کلاهبرداری و ارزیابی شخصی', body: ['درصد سالانهٔ نمایش‌داده‌شده متغیر است و وعده نیست. «سود ثابت و بی‌خطر» زنگ خطر است.', 'سایت جعلی، توکن هم‌نام، درخواست امضای نامفهوم و سپردن پول به یک «مدیر سرمایه» از دام‌های رایج‌اند.', 'تصمیم معتبر می‌تواند این باشد: فعلاً هیچ پولی وارد نمی‌کنم.'], ask: ['بیشترین زیان ممکن چقدر است؟ (اغلب: همهٔ مبلغ)', 'آیا بدون این کار هم هدفم را دنبال می‌کنم؟'] }
-];
-function defiStage(d) { var s = DEFI[0]; DEFI.forEach(function (x) { if (d >= x.from) s = x; }); return s; }
-function viewDefi() {
-  var h = '<h1>دیفای با بررسی ریسک</h1><div class="note danger"><p>این‌جا کیف پولی وصل نمی‌شود و تراکنشی امضا نمی‌کنی. هیچ بازدهی تضمین‌شده نیست و ممکن است تمام مبلغ از دست برود.</p></div>';
-  if (S.day < 90) return h + '<p>مرحله‌های دیفای از روز ۹۰ باز می‌شوند. الان روز ' + fa(S.day) + ' هستی. تا آن موقع فقط یک قاعده را به خاطر بسپار: عبارت بازیابی و کلید خصوصی را به هیچ‌کس نده.</p>';
-  DEFI.forEach(function (s) {
-    h += '<section class="panel"><h2>' + s.title + '</h2>' + (S.day < s.from ? '<p class="muted">از روز ' + fa(s.from) + ' باز می‌شود.</p>' : s.body.map(function (p) { return '<p>' + p + '</p>'; }).join('') + '<h3>از خودت بپرس</h3><ul>' + s.ask.map(function (q) { return '<li>' + q + '</li>'; }).join('') + '</ul>') + '</section>';
-  });
-  var pl = C.playlists[3];
-  h += '<h2>ویدیوها و منابع</h2><p>پلی‌لیست دیفای سازنده ' + fa(pl.count) + ' ویدیو دارد؛ دیدن همه‌اش جزو برنامهٔ ۱۲۰ روز نیست. ممکن است برخی مطالبش قدیمی یا تبلیغاتی باشند.</p><ul><li><a href="' + pl.url + '" target="_blank" rel="noopener noreferrer">پلی‌لیست دیفای در یوتیوب</a></li>' +
-    ['ethdefi', 'eba', 'esma'].map(function (k) { var s = C.sources[k]; return '<li><a href="' + s.u + '" target="_blank" rel="noopener noreferrer">' + s.t + '</a></li>'; }).join('') + '</ul><p class="small muted">تاریخ بررسی منابع: ' + faDate(C.checked) + '. وضعیت پلتفرم‌ها و قوانین تغییر می‌کند.</p>';
-  return h;
-}
-
-var ASSESS = [['routine', 'با روتین روزانه سازگار بودم'], ['learn', 'مفاهیم اصلی را می‌توانم توضیح بدهم'], ['journal', 'ژورنالم دلیل و اشتباه‌ها را صادقانه نشان می‌دهد'], ['risk', 'اهرم، افت سرمایه و اندازهٔ موقعیت را می‌فهمم'], ['like', 'به ادامهٔ این کار علاقه دارم']];
-function viewFinal() {
-  var f = S.final, days = 0, i;
-  for (i = 1; i <= S.day; i++) if (dayState(i) !== 'open') days++;
-  var h = '<h1>روز ۱۲۰: جمع‌بندی</h1>';
-  if (S.day < 120) h += '<div class="note"><p>این صفحه برای روز ۱۲۰ است (الان روز ' + fa(S.day) + '). می‌توانی پرسش‌ها را ببینی و بعداً پرشان کنی.</p></div>';
-  h += '<div class="panel"><p>روزهای دارای فعالیت: ' + fa(days) + '<br>ویدیوهای دیده‌شده: ' + fa(Object.keys(S.watched).length) + ' از ۹۸<br>تحلیل‌های مکتوب: ' + fa(Object.keys(S.practice).length) + '<br>گزارش‌های ژورنال: ' + fa(Object.keys(S.journal).length) + '<br>قوانین شخصی: ' + fa(S.rules.length) + '</p></div>' +
-    '<p>این خودارزیابی است، نه حکمی دربارهٔ استعداد یا سودآوری آینده. ۱۲۰ روز برای چنین حکمی کافی نیست.</p><form data-form="final">' +
-    ASSESS.map(function (a) { return field(a[0], a[1], f[a[0]], { options: [['', 'انتخاب کن'], ['1', 'هنوز نه'], ['2', 'کمی'], ['3', 'تا حدی'], ['4', 'بیشتر وقت‌ها'], ['5', 'کاملاً']] }); }).join('') +
-    field('learned', 'مهم‌ترین چیزی که یاد گرفتم', f.learned, { area: true }) + field('hard', 'سخت‌ترین بخش', f.hard, { area: true }) +
-    field('next', 'مسیر ادامه', f.next, { area: true, hint: 'مثلاً مرور، تمرین کاغذی بیشتر، تمرکز روی سواد مالی یا توقف. همه انتخاب‌های معتبرند.' }) +
-    '<div class="row"><button class="btn primary">ذخیرهٔ جمع‌بندی</button></div></form>';
-  return h;
-}
-
-function viewData() {
-  return '<h1>تنظیمات و پشتیبان</h1><p>همهٔ داده‌ها فقط در همین مرورگر و همین دستگاه‌اند. همگام‌سازی ابری، حساب کاربری و یادآور خودکار وجود ندارد. با پاک کردن دادهٔ مرورگر، نوشته‌ها هم پاک می‌شوند.</p>' +
-    '<h2>پشتیبان</h2><div class="row"><button class="btn primary" data-act="exp-json">دانلود پشتیبان کامل (JSON)</button><button class="btn" data-act="exp-journal">ژورنال (CSV)</button><button class="btn" data-act="exp-practice">تحلیل‌ها (CSV)</button></div>' +
-    '<label class="f">بازیابی از فایل JSON<small>داده‌های فعلی جایگزین می‌شوند. پشتیبان نسخهٔ قبلی مسیر ۱۲۰ هم پذیرفته می‌شود.</small><input type="file" accept=".json,application/json" data-import></label>' +
-    '<h2>روز فعلی</h2><p>برنامه خودش جلو می‌رود. اگر قبلاً دوره را جای دیگری شروع کرده‌ای، روزت را دستی تنظیم کن.</p><form data-form="setday">' + field('day', 'شمارهٔ روز (۱ تا ۱۲۰)', S.day, { ltr: true }) + '<div class="row"><button class="btn">تنظیم روز</button></div></form>' +
-    '<h2>دربارهٔ برنامه</h2><p>محصول آموزشی مستقل است و محصول رسمی Trade City Pro یا Leemeenal نیست. تصویر و پخش ویدیوها از یوتیوب بارگذاری می‌شود. ساختار چالش از <a href="' + C.mainVideo + '" target="_blank" rel="noopener noreferrer">این ویدیو</a> گرفته شده. سیگنال خرید و فروش، وعدهٔ سود و تبلیغ سرویس پولی ندارد.</p>' +
-    '<h2>پاک کردن پیشرفت</h2><p>تیک‌ها، ژورنال، تحلیل‌ها، تصویرها و قوانین برای همیشه پاک می‌شوند. اول پشتیبان بگیر.</p><button class="btn danger" data-act="wipe">پاک کردن همهٔ داده‌ها…</button>';
-}
-function viewMore() {
-  return '<h1>بیشتر</h1><div class="cards">' + [['videos', 'ویدیوها'], ['practice', 'تمرین نمودار'], ['risk', 'قوانین ریسک'], ['defi', 'دیفای'], ['final', 'روز ۱۲۰'], ['data', 'تنظیمات و پشتیبان']].map(function (x) { return '<a class="card" href="#/' + x[0] + '"><strong>' + x[1] + '</strong></a>'; }).join('') + '</div>';
-}
-
-/* ---------- مسیریابی ---------- */
-var VIEWS = { today: viewToday, videos: viewVideos, path: viewPath, lesson: viewLesson, practice: viewPractice, journal: viewJournal, risk: viewRisk, defi: viewDefi, final: viewFinal, data: viewData, more: viewMore };
-function clampDay(a) { var n = parseInt(a, 10); return n >= 1 && n <= S.day ? n : S.day; }
-function parse() { var p = location.hash.replace(/^#\/?/, '').split('/'); return { name: VIEWS[p[0]] ? p[0] : 'today', arg: p[1] }; }
-var renderSeq = 0, firstRender = true;
-function render(keep) {
-  syncDay();
-  var r = parse(), seq = ++renderSeq, y = window.scrollY;
-  var open = [].map.call(main.querySelectorAll('details'), function (x) { return x.open; });
-  var active = keep && document.activeElement, sel = null;
-  var q = keep && main.querySelector('[data-search]') ? main.querySelector('[data-search]').value : '';
-  if (active && main.contains(active)) ['data-task', 'data-watch', 'data-act', 'data-budget', 'data-daypick'].some(function (a) { if (active.hasAttribute(a)) { sel = '[' + a + '="' + active.getAttribute(a) + '"]'; return true; } });
-  Promise.resolve(VIEWS[r.name](r.arg)).then(function (html) {
-    if (seq !== renderSeq) return;
-    main.innerHTML = html;
-    var h1 = main.querySelector('h1');
-    document.title = (h1 ? h1.textContent + ' — ' : '') + 'مسیر ۱۲۰';
-    chrome();
-    [].forEach.call(document.querySelectorAll('[data-nav]'), function (a) {
-      var more = ['videos', 'practice', 'risk', 'defi', 'final', 'data'].indexOf(r.name) > -1 && a.dataset.nav === 'more' && window.innerWidth < 960;
-      if (a.dataset.nav === r.name || more) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-    });
-    if (r.name === 'practice') showImage(clampDay(r.arg));
-    if (q) { var sb = main.querySelector('[data-search]'); sb.value = q; filter(q); }
-    if (keep) { [].forEach.call(main.querySelectorAll('details'), function (x, i) { if (open[i] !== undefined) x.open = open[i]; }); window.scrollTo(0, y); var el = sel && main.querySelector(sel); if (el) el.focus({ preventScroll: true }); }
-    else { window.scrollTo(0, 0); if (!firstRender) main.focus({ preventScroll: true }); }
-    firstRender = false;
-  });
-}
-window.addEventListener('hashchange', function () { var r = parse(); if (/^(lesson|practice|journal)$/.test(r.name)) { S.lastRoute = location.hash; save(); } render(false); });
-document.addEventListener('visibilitychange', function () { if (!document.hidden) { var d = S.day; syncDay(); if (d !== S.day) render(false); } });
-window.addEventListener('storage', function (e) { if (e.key === KEY) { S = load(); render(true); } });
-
-/* ---------- قاب صفحه ---------- */
-function chrome() {
-  var n = 0; for (var d = 1; d <= S.day; d++) if (dayState(d) === 'full') n++;
-  document.querySelector('.side-progress').innerHTML = '<strong>' + fa(n) + ' از ۱۲۰ روز کامل</strong><div class="meter"><span style="width:' + (n / 1.2) + '%"></span></div>روز فعلی: ' + fa(S.day);
-  document.querySelector('.date').textContent = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-}
-var themeBtn = document.querySelector('[data-theme-toggle]');
-function isDark() { var t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
-function applyTheme(t) {
-  document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#10131c' : '#f4f6fb';
-  themeBtn.setAttribute('aria-label', t === 'dark' ? 'پوستهٔ روشن' : 'پوستهٔ تیره');
-  themeBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (t === 'dark' ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M19 5l-1.500 1.500M6.500 17.500L5 19"/>' : '<path d="M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z"/>') + '</svg>';
-}
-applyTheme(isDark() ? 'dark' : 'light');
-themeBtn.addEventListener('click', function () { var t = isDark() ? 'light' : 'dark'; applyTheme(t); try { localStorage.setItem(THEME_KEY, t); } catch (e) {} });
-function filter(q) {
-  q = q.trim().toLowerCase();
-  [].forEach.call(main.querySelectorAll('.vrow'), function (r) { r.hidden = !!q && r.dataset.q.indexOf(q) < 0; });
-  [].forEach.call(main.querySelectorAll('details.week'), function (x) { var any = !!x.querySelector('.vrow:not([hidden])'); x.hidden = !!q && !any; if (q && any) x.open = true; });
-}
-main.addEventListener('input', function (e) { if (e.target.hasAttribute('data-search')) filter(e.target.value); });
-document.addEventListener('error', function (e) { if (e.target.hasAttribute && e.target.hasAttribute('data-thumb')) e.target.remove(); }, true);
-
-/* ---------- رویدادها ---------- */
-document.querySelector('.skip').addEventListener('click', function (e) { e.preventDefault(); main.focus(); });
-function ask(title, body, okLabel, extra) {
-  return new Promise(function (resolve) {
-    dlg.innerHTML = '<form method="dialog"><h2 id="dlg-title">' + title + '</h2><p>' + body + '</p>' + (extra || '') + '<div class="row"><button class="btn" value="no">انصراف</button><button class="btn danger" value="yes">' + okLabel + '</button></div></form>';
-    dlg.returnValue = '';
-    dlg.onclose = function () { resolve(dlg.returnValue === 'yes'); };
-    dlg.showModal();
-  });
-}
-main.addEventListener('change', function (e) {
-  var t = e.target;
-  if (t.dataset.task) { setDone(+t.dataset.d, t.dataset.task, t.checked); save(); render(true); }
-  else if (t.dataset.watch) { setDone(+t.dataset.d, 'video', t.checked); save(); render(true); }
-  else if (t.hasAttribute('data-budget')) { S.budget = +t.value; save(); render(true); }
-  else if (t.dataset.daypick) location.hash = '#/' + t.dataset.daypick + '/' + t.value;
-  else if (t.name === 'traded') document.getElementById('tradefields').hidden = t.value !== 'yes';
-  else if (t.hasAttribute('data-import')) importFile(t);
-});
-main.addEventListener('click', function (e) {
-  var b = e.target.closest('[data-act]'); if (!b) return;
-  var a = b.dataset.act, d = +b.dataset.d, i = +b.dataset.i;
-  if (a === 'play') {
-    var vid = ALL[+b.dataset.v - 1], box = document.createElement('div'); box.className = 'hero-media';
-    box.innerHTML = '<iframe title="' + esc(vid.title) + '" src="https://www.youtube-nocookie.com/embed/' + vid.id + '?rel=0" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
-    b.replaceWith(box); box.querySelector('iframe').focus();
+  function animateView() {
+    main.classList.add("motion-ready");
+    main.classList.remove("view-enter");
+    void main.offsetWidth;
+    main.classList.add("view-enter");
+    const items = main.querySelectorAll(".hero, .stat-card, .panel, .lesson-card, .chapter-card, .resource-card, .callout, .page-intro, .dashboard-feature, .analysis-reference, .social-card");
+    items.forEach((item, index) => item.style.setProperty("--reveal-delay", Math.min(index % 5, 4) * 55 + "ms"));
+    requestAnimationFrame(() => items.forEach((item) => item.classList.add("is-revealed")));
   }
-  else if (a === 'resume') {
-    var list = tasksFor(d), core = fitPlan(list), t = list.filter(function (x) { return !isDone(d, x.k) && core[x.k]; })[0];
-    var draft = S.lastRoute.match(/^#\/(lesson|practice|journal)\/(\d+)/);
-    var map = { lesson: 'finance', practice: 'analysis', journal: 'journal' };
-    if (draft && +draft[2] === d && !isDone(d, map[draft[1]])) location.hash = S.lastRoute;
-    else if (t && t.href) location.hash = t.href;
-    else if (t) { var li = document.getElementById('task-' + t.k); li.scrollIntoView({ block: 'center' }); li.querySelector('input').focus(); }
-  }
-  else if (a === 'notrade') { var j = S.journal[d] || {}; j.traded = 'no'; j.savedAt = today(); S.journal[d] = j; setDone(d, 'journal', true); if (save()) toast('ثبت شد: روز بدون معامله.'); render(true); }
-  else if (a === 'read') { setDone(d, 'finance', !isDone(d, 'finance')); save(); render(true); }
-  else if (a === 'mark') { if (S.marks[d]) delete S.marks[d]; else S.marks[d] = true; save(); render(true); }
-  else if (a === 'delimg') ask('حذف تصویر', 'تصویر این روز پاک شود؟', 'حذف تصویر').then(function (ok) { if (ok) imgDel(String(d)).then(function () { render(true); }); });
-  else if (a === 'delrule') ask('حذف قانون', esc(S.rules[i].text), 'حذف قانون').then(function (ok) { if (ok) { S.rules.splice(i, 1); save(); render(true); } });
-  else if (a === 'editrule') ask('ویرایش قانون', '', 'ذخیرهٔ تغییر', '<label class="f">متن قانون<textarea id="ruletext">' + esc(S.rules[i].text) + '</textarea></label>').then(function (ok) { var v = ok && dlg.querySelector('#ruletext').value.trim(); if (v) { S.rules[i] = { text: v, at: today() }; save(); render(true); } });
-  else if (a === 'exp-json') exportJson();
-  else if (a === 'exp-journal') exportCsv('journal', ['traded', 'kind', 'tasset', 'why', 'risk', 'result', 'rules', 'video', 'concept', 'minutes', 'clear', 'unclear', 'private', 'savedAt']);
-  else if (a === 'exp-practice') exportCsv('practice', ['asset', 'tf', 'concept', 'main', 'alt', 'reason', 'invalid', 'link', 'notes', 'savedAt']);
-  else if (a === 'wipe') ask('پاک کردن همهٔ داده‌ها', 'این کار برگشت ندارد. برای تأیید، عبارت «پاک کن» را بنویس.', 'پاک کن', '<label class="f">عبارت تأیید<input type="text" id="confirmword" autocomplete="off"></label>').then(function (ok) {
-    if (!ok) return;
-    if (dlg.querySelector('#confirmword').value.trim().replace(/ك/g, 'ک') !== 'پاک کن') { toast('عبارت تأیید درست نبود؛ چیزی پاک نشد.'); return; }
-    imgClear().catch(function () {}).then(function () { S = blank(); try { localStorage.removeItem(KEY); localStorage.removeItem(OLD_KEY); } catch (err) {} toast('همهٔ داده‌ها پاک شد.'); location.hash = '#/today'; render(false); });
+  function renderPath() {
+    const current = currentDay();
+    const selected = selectedDay();
+    const blocks = [];
+    for (let chapter = 1; chapter <= 12; chapter++) {
+      const first = (chapter - 1) * 10 + 1;
+      const last = chapter * 10;
+      const title = topic(first) ? topic(first).chapterTitle : "فصل " + fa(chapter);
+      const count = Array.from({ length: 10 }, (_, i) => state.days[first + i] && state.days[first + i].complete).filter(Boolean).length;
+      const currentChapter = current >= first && current <= last;
+      const tiles = Array.from({ length: 10 }, (_, i) => {
+        const d = first + i;
+        const locked = d > current;
+        const item = topic(d);
+        const label = locked ? "موضوع روز آینده" : (item ? item.title : "درس");
+        const done = state.days[d] && state.days[d].complete;
+        const classes = "day-tile" + (locked ? " is-locked" : "") + (done ? " is-done" : "") + (d === selected ? " is-current" : "");
+        const disabled = locked ? ' disabled aria-label="روز آینده"' : ' aria-label="روز ' + fa(d) + '، ' + esc(label) + '"';
+        return `<button class="${classes}" type="button" data-open-day="${d}"${disabled}><span>${fa(d)}</span><small>${esc(label)}</small></button>`;
+      }).join("");
+      const stateLabel = currentChapter ? "فصل جاری" : fa(Math.max(0, Math.min(10, current - first + 1))) + " روز در دسترس";
+      blocks.push(`<section class="chapter-card ${currentChapter ? "is-current" : ""}"><div class="chapter-number">${fa(chapter)}</div><div><h3>${esc(title)}</h3><p>روزهای ${fa(first)} تا ${fa(last)} · ${fa(count)} روز ثبت‌شده</p></div><span class="badge ${currentChapter ? "" : "badge-soft"}">${stateLabel}</span></section><div class="day-grid" aria-label="${esc(title)}">${tiles}</div>`);
+    }
+    main.innerHTML = `<div class="page-intro"><div><h2>مسیر ۱۲۰ روزه</h2><p>۱۲ فصل، هر فصل ۱۰ مفهوم مالی. عنوان روزهای آینده تا نوبتشان می‌رسد پنهان می‌ماند.</p></div><span class="badge">${fa(current)} از ۱۲۰ روز در دسترس</span></div><div class="callout"><span class="callout-mark" aria-hidden="true">i</span><div><strong>دو مسیر مکمل</strong><p>مسیر اصلی: آموزش فنی هفتگی، تمرین نمودار، تحلیل مکتوب و ژورنال. مسیر همراه: مفهوم مالی روزانه از متن اصلی.</p></div></div><div class="section-head"><div><h2>فصل‌ها و روزها</h2><p>برای بازکردن درس، یکی از روزهای در دسترس را انتخاب کن.</p></div></div><div class="chapter-list">${blocks.join("")}</div><section class="day-detail">${topic(selected) ? lessonHtml(selected) : ""}</section>`;
+  }  document.addEventListener("click", (event) => {
+    if (event.target.classList && event.target.classList.contains("auth-overlay")) { closeAccountModal(); return; }
+    const navButton = event.target.closest("[data-nav]");
+    if (navButton) { event.preventDefault(); nav(navButton.dataset.nav); return; }
+    const openDay = event.target.closest("[data-open-day]");
+    if (openDay) { state.activeDay = Number(openDay.dataset.openDay); save(false); render(); if (state.view === "path") main.querySelector(".day-detail").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+    const toggle = event.target.closest("[data-toggle-task]");
+    if (toggle) {
+      const d = Number(toggle.dataset.toggleTask);
+      const key = toggle.dataset.taskKey;
+      dayState(d).tasks[key] = !dayState(d).tasks[key];
+      const checkbox = document.getElementById("task-" + d + "-" + key);
+      if (checkbox) checkbox.checked = dayState(d).tasks[key];
+      if (key === "finance") toggle.textContent = dayState(d).tasks[key] ? "درس امروز ثبت شد" : "درس امروز را خواندم";
+      save(true); updateDashboardLive(); return;
+    }
+    const quizButton = event.target.closest("[data-quiz-day]");
+    if (quizButton) {
+      const d = Number(quizButton.dataset.quizDay);
+      const option = quizButton.dataset.quizOption;
+      state.quiz[d] = Number(option);
+      save(false);
+      document.getElementById("quiz-" + d).outerHTML = quizHtml(d, window.LESSONS[d]);
+      document.querySelector('[data-quiz-day="' + d + '"][data-quiz-option="' + option + '"]').focus();
+      return;
+    }
+    const bookmark = event.target.closest("[data-bookmark]");
+    if (bookmark) {
+      const d = Number(bookmark.dataset.bookmark);
+      dayState(d).bookmarked = !dayState(d).bookmarked;
+      bookmark.textContent = dayState(d).bookmarked ? "حذف نشانک" : "ذخیره برای مرور";
+      save(true); return;
+    }
+    const action = event.target.closest("[data-action]");
+    if (!action) return;
+    const name = action.dataset.action;
+    if (name === "enter-dashboard") {
+      state.hasSeenIntro = true;
+      state.view = "dashboard";
+      save(false);
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (name === "start") {
+      const input = document.getElementById("start-date");
+      if (input) state.startDate = input.value || localDateString();
+      state.started = true; state.activeDay = 1; state.view = "dashboard"; save(true); render();
+    } else if (name === "continue") {
+      state.activeDay = currentDay(); state.view = "dashboard"; save(false); render();
+    } else if (name === "complete-day") {
+      const d = selectedDay(); dayState(d).complete = !dayState(d).complete; save(true); updateDashboardLive();
+    } else if (name === "theme") applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    else if (name === "account") openAccountModal();
+    else if (name === "close-account") closeAccountModal();
+    else if (name === "save-demo-account") {
+      const input = document.getElementById("demo-profile-name");
+      const nameValue = input ? input.value.trim().slice(0, 32) : "";
+      state.profile = { name: nameValue || "کاربر دمو", mode: "demo" };
+      const avatar = document.querySelector(".avatar");
+      if (avatar) avatar.textContent = state.profile.name.charAt(0);
+      save(false); closeAccountModal(); notify("حساب دمو روی همین دستگاه ذخیره شد.");
+    } else if (name === "google-signin") notify("ورود Gmail هنوز تنظیم نشده؛ فعلاً از حساب دمو استفاده کن.");
+    else if (name === "export") exportData();
+    else if (name === "import") document.getElementById("import-file").click();
+    else if (name === "save-journal") { save(true); }
+    else if (name === "toggle-embed") { state.embedVisible = !state.embedVisible; save(false); render(); }
+    else if (name === "reset" && window.confirm("همهٔ پیشرفت و یادداشت‌های این مرورگر پاک شود؟")) {
+      state = defaults();
+      try { localStorage.removeItem(STORAGE_KEY); } catch (error) {}
+      notify("داده‌های این مرورگر پاک شد."); render();
+    }
   });
-});
-main.addEventListener('submit', function (e) {
-  var f = e.target; if (!f.dataset.form) return;
-  e.preventDefault();
-  var type = f.dataset.form, d = +f.dataset.d, o = {};
-  new FormData(f).forEach(function (v, k) { if (typeof v === 'string') o[k] = v.trim(); });
-  if (type === 'quiz') { if (o.a === undefined) return toast('اول یک گزینه را انتخاب کن.'); S.quiz[d] = +o.a; save(); render(true); }
-  else if (type === 'practice') {
-    var file = f.elements.img.files[0];
-    if (!file && !Object.keys(o).some(function (k) { return o[k]; })) return toast('فرم خالی است؛ دست‌کم سناریوی اصلی را بنویس.');
-    o.savedAt = today(); S.practice[d] = o; if (o.main) setDone(d, 'analysis', true); touch(d);
-    if (!save()) return;
-    var msg = o.main ? 'تحلیل ذخیره شد.' : 'پیش‌نویس ذخیره شد. با نوشتن سناریوی اصلی، کار تیک می‌خورد.';
-    if (file) shrink(file).then(function (url) { return imgPut(String(d), url); }).then(function () { toast(msg + ' تصویر هم ذخیره شد.'); render(true); }).catch(function () { toast('متن ذخیره شد، ولی تصویر ذخیره نشد. فایل دیگری امتحان کن.'); });
-    else { toast(msg); render(true); }
-  }
-  else if (type === 'journal') { o.savedAt = today(); if (o.minutes) o.minutes = toEnDigits(o.minutes); S.journal[d] = o; setDone(d, 'journal', true); if (save()) toast('ژورنال ذخیره شد.'); render(true); }
-  else if (type === 'rule') { if (!o.text) return; S.rules.push({ text: o.text, at: today() }); if (save()) toast('قانون افزوده شد.'); render(true); }
-  else if (type === 'final') { S.final = o; if (S.day === 120) setDone(120, 'final', true); if (save()) toast('جمع‌بندی ذخیره شد.'); render(true); }
-  else if (type === 'setday') {
-    var n = parseInt(toEnDigits(o.day), 10);
-    if (!(n >= 1 && n <= 120)) return toast('عددی بین ۱ تا ۱۲۰ بنویس.');
-    ask('تنظیم روز فعلی', 'روز فعلی ' + fa(n) + ' شود؟ درس‌ها تا این روز باز می‌شوند. نوشته‌هایت پاک نمی‌شوند.', 'تنظیم روز').then(function (ok) { if (ok) { S.day = n; delete S.dates[n]; save(); location.hash = '#/today'; } });
-  }
-});
-
-/* ---------- خروجی و بازیابی ---------- */
-function download(name, type, text) {
-  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type })); a.download = name;
-  document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-}
-function exportJson() {
-  var images = {};
-  Promise.all(Object.keys(S.practice).map(function (k) { return imgGet(k).then(function (v) { if (v) images[k] = v; }); }))
-    .catch(function () { toast('تصویرها در پشتیبان نیامدند.'); })
-    .then(function () { download('masir120-backup-' + today() + '.json', 'application/json', JSON.stringify({ app: 'challenge120', state: S, images: images }, null, 1)); });
-}
-function exportCsv(kind, cols) {
-  function cell(v) { var s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }
-  var rows = [['day'].concat(cols).map(cell).join(',')];
-  Object.keys(S[kind]).map(Number).sort(function (a, b) { return a - b; }).forEach(function (d) { rows.push([d].concat(cols.map(function (c) { return S[kind][d][c]; })).map(cell).join(',')); });
-  download('masir120-' + kind + '-' + today() + '.csv', 'text/csv;charset=utf-8', '\ufeff' + rows.join('\r\n'));
-}
-function importFile(input) {
-  var file = input.files[0]; if (!file) return;
-  file.text().then(function (t) {
-    var data = JSON.parse(t);
-    if (data && data.course === 'مسیر ۱۲۰' && isObj(data.data)) data = { app: 'challenge120', state: migrate(data.data), images: {} };
-    if (!data || data.app !== 'challenge120' || !isObj(data.state)) throw new Error('format');
-    return ask('بازیابی پشتیبان', 'داده‌های فعلی با این فایل جایگزین شوند؟', 'جایگزین کن').then(function (ok) {
-      if (!ok) return;
-      S = sanitize(data.state); save();
-      var imgs = isObj(data.images) ? data.images : {};
-      return imgClear().then(function () { return Promise.all(Object.keys(imgs).filter(function (k) { return /^data:image\//.test(imgs[k]); }).map(function (k) { return imgPut(k, imgs[k]); })); })
-        .catch(function () {}).then(function () { toast('پشتیبان بازیابی شد.'); location.hash = '#/today'; });
-    });
-  }).catch(function () { toast('این فایل پشتیبان معتبر این برنامه نیست.'); }).then(function () { input.value = ''; });
-}
-
-render(false);
+  document.addEventListener("change", (event) => {
+    if (event.target.id === "import-file") {
+      if (event.target.files[0]) importData(event.target.files[0]);
+      event.target.value = "";
+      return;
+    }
+    const video = event.target.closest("[data-video-id]");
+    if (video) {
+      state.videos[video.dataset.videoId] = video.checked;
+      const status = video.closest(".video-row") && video.closest(".video-row").querySelector("small");
+      if (status) status.textContent = video.checked ? "دیده شد" : "بازکردن";
+      save(true); updateDashboardLive(); return;
+    }
+    const task = event.target.closest("[data-task-day]");
+    if (task) {
+      const d = Number(task.dataset.taskDay);
+      const key = task.dataset.taskKey;
+      dayState(d).tasks[key] = task.checked;
+      const todayVideo = key === "video" && videoDue(d) ? videosInWeek(weekOf(d))[(d - 1) % 7] : null;
+      if (todayVideo) {
+        state.videos[todayVideo.id] = task.checked;
+        const box = document.getElementById("video-" + todayVideo.id);
+        if (box) { box.checked = task.checked; box.closest(".video-row").querySelector("small").textContent = task.checked ? "دیده شد" : "بازکردن"; }
+      }
+      const financeButton = main.querySelector('[data-toggle-task="' + d + '"][data-task-key="finance"]');
+      if (key === "finance" && financeButton) financeButton.textContent = task.checked ? "درس امروز ثبت شد" : "درس امروز را خواندم";
+      save(true); updateDashboardLive(); return;
+    }
+    const noTrade = event.target.closest("[data-no-trade]");
+    if (noTrade) {
+      const d = Number(noTrade.dataset.noTrade);
+      if (!state.journal[d]) state.journal[d] = {};
+      state.journal[d].noTrade = noTrade.checked;
+      save(true);
+    }
+  });
+  document.addEventListener("input", (event) => {
+    const field = event.target.closest("[data-journal-field]");
+    if (field) {
+      const d = selectedDay();
+      if (!state.journal[d]) state.journal[d] = {};
+      state.journal[d][field.dataset.journalField] = field.value;
+      save(false);
+    }
+    const answer = event.target.closest("[data-answer-day]");
+    if (answer) { state.answers[answer.dataset.answerDay] = answer.value; save(false); }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeAccountModal();
+    if (event.key === "Enter" && event.target && event.target.id === "demo-profile-name") {
+      const saveButton = document.querySelector('[data-action="save-demo-account"]');
+      if (saveButton) saveButton.click();
+    }
+  });
+  render();
 })();
+
+
+
+

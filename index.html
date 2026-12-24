@@ -1,50 +1,80 @@
 <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f4f6fb">
-<meta name="description" content="مسیر ۱۲۰روزهٔ خودآموز ترید و سواد مالی: ویدیوی هر روز، ۱۲۰ درس، تمرین نمودار و ژورنال. پروژهٔ مستقل و غیررسمی.">
-<title>مسیر ۱۲۰</title>
-<link rel="icon" type="image/svg+xml" href="assets/mark.svg">
-<link rel="stylesheet" href="assets/styles.css">
-<script>try{var t=localStorage.getItem('masir120-theme-v1');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6fb">
+  <meta name="description" content="مسیر آموزشی ۱۲۰روزهٔ ترید و سواد مالی؛ برنامه، تمرین، ژورنال و پیشرفت در یک وب‌اپ فارسی.">
+  <title>مسیر ۱۲۰ | دفتر یادگیری مالی و ترید</title>
+  <link rel="icon" type="image/svg+xml" href="assets/icons/masir120-mark.svg">
+  <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body>
-<a class="skip" href="#main">رفتن به محتوای اصلی</a>
-<div class="app">
-  <aside class="side">
-    <a class="brand" href="#/today"><img src="assets/mark.svg" alt="" width="40" height="40"><span><strong>مسیر ۱۲۰</strong><small>دفتر یادگیری مالی و ترید</small></span></a>
-    <nav class="nav" aria-label="بخش‌های برنامه">
-      <ul>
-        <li><a href="#/today" data-nav="today"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17M9 15l2 2 4-4"/></svg><span>امروز</span></a></li>
-        <li><a href="#/path" data-nav="path"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c2.4-6.7 5.2-8.6 8-5.8 2.4 2.4 4.7 3 8-8.2"/><circle cx="4" cy="19" r="1.5"/><circle cx="20" cy="5" r="1.5"/></svg><span>مسیر</span></a></li>
-        <li><a href="#/lesson" data-nav="lesson"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5.5c3-1.5 6-1.4 8.5.3 2.5-1.7 5.5-1.8 8.5-.3V19c-3-1.3-6-1.200-8.500.500-2.500-1.700-5.500-1.800-8.500-.500zM12 6v13.500"/></svg><span>درس</span></a></li>
-        <li><a href="#/journal" data-nav="journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h8l4.500 4.500v12.500H6zM14 3.500V8h4.500M9 12h6M9 16h4"/></svg><span>ژورنال</span></a></li>
-        <li class="m-only"><a href="#/more" data-nav="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>بیشتر</span></a></li>
-        <li class="d-only"><a href="#/practice" data-nav="practice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 15l4-5 3 3 5-7"/></svg><span>تمرین نمودار</span></a></li>
-        <li class="d-only"><a href="#/videos" data-nav="videos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="M10.500 9.500l4.500 2.500-4.500 2.500z"/></svg><span>ویدیوها</span></a></li>
-        <li class="d-only"><a href="#/risk" data-nav="risk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.500 3v5.500c0 4.500-3 7.800-7.500 9.500-4.500-1.700-7.500-5-7.500-9.500V6z"/></svg><span>قوانین ریسک</span></a></li>
-        <li class="d-only"><a href="#/defi" data-nav="defi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></svg><span>دیفای</span></a></li>
-        <li class="d-only"><a href="#/data" data-nav="data"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>تنظیمات و پشتیبان</span></a></li>
-      </ul>
-    </nav>
-    <div class="side-progress"></div>
-  </aside>
-  <div class="column">
-    <header class="top">
-      <a class="top-brand" href="#/today"><img src="assets/mark.svg" alt="" width="32" height="32"><strong>مسیر ۱۲۰</strong></a>
-      <span class="date"></span>
-      <button type="button" class="icon-btn" data-theme-toggle></button>
-    </header>
-    <main id="main" tabindex="-1"><noscript>برای اجرای برنامه باید جاوااسکریپت روشن باشد.</noscript></main>
-    <footer class="foot">پروژهٔ آموزشی مستقل و غیررسمی؛ وابسته به Trade City Pro یا Leemeenal نیست. ویدیوها متعلق به سازندگان‌شان‌اند. هیچ‌چیز این‌جا سیگنال یا توصیهٔ خرید و فروش نیست.</footer>
+  <a class="skip-link" href="#main-view">رفتن به محتوای اصلی</a>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="ناوبری اصلی">
+      <a class="brand" href="#" data-nav="dashboard" aria-label="مسیر ۱۲۰، رفتن به امروز">
+        <img class="brand-mark" src="assets/icons/masir120-mark.svg" alt="">
+        <span><strong>مسیر ۱۲۰</strong><small>یادگیری با نظم</small></span>
+      </a>
+
+      <div class="sidebar-label">فضای یادگیری</div>
+      <nav class="side-nav">
+        <button class="nav-item is-active" data-nav="dashboard"><img src="assets/icons/today.svg" alt=""><span>امروز</span></button>
+        <button class="nav-item" data-nav="path"><img src="assets/icons/path.svg" alt=""><span>مسیر ۱۲۰ روزه</span></button>
+        <button class="nav-item" data-nav="journal"><img src="assets/icons/journal.svg" alt=""><span>ژورنال من</span></button>
+        <button class="nav-item" data-nav="resources"><img src="assets/icons/resources.svg" alt=""><span>منابع آموزشی</span></button>
+        <button class="nav-item" data-nav="settings"><img src="assets/icons/settings.svg" alt=""><span>تنظیمات</span></button>
+      </nav>
+
+      <section class="sidebar-progress">
+        <div class="eyebrow">پیشرفت دوره</div>
+        <div class="sidebar-progress-row"><strong id="side-progress-label">۰ از ۱۲۰ روز</strong><span id="side-progress-pct">۰٪</span></div>
+        <div class="meter" role="progressbar" aria-label="پیشرفت دوره" aria-valuemin="0" aria-valuemax="120" aria-valuenow="0"><span id="side-progress-bar"></span></div>
+        <p>با ریتم خودت جلو برو؛ هر روز یک ثبت کوچک کافی است.</p>
+      </section>
+
+      <div class="sidebar-foot">
+        <span class="offline-dot"></span>
+        داده‌ها فقط در همین مرورگر ذخیره می‌شوند
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-title">
+          <span class="topbar-kicker">دفتر یادگیری شخصی</span>
+          <h1 id="page-title">امروز</h1>
+        </div>
+        <div class="topbar-actions">
+          <span class="date-pill" id="today-date"></span>
+          <button class="icon-button theme-toggle" type="button" data-action="theme" aria-label="تغییر به پوستهٔ تیره" title="تغییر پوسته"><img src="assets/icons/moon.svg" alt=""></button>
+          <button class="icon-button settings-button" type="button" data-nav="settings" aria-label="بازکردن تنظیمات" title="تنظیمات">
+            <img src="assets/icons/settings.svg" alt="">
+          </button>
+          <button class="avatar" type="button" data-action="account" aria-label="بازکردن حساب دمو" title="حساب دمو">م</button>
+        </div>
+      </header>
+
+      <main id="main-view" class="main-view" tabindex="-1"></main>
+      <footer class="app-footer">
+        <span>آموزش عمومی است؛ تحلیل‌های تمرینی سیگنال یا توصیهٔ خریدوفروش نیستند.</span>
+        <span>مسیر ۱۲۰ · پروژهٔ مستقل؛ وابسته به Trade City Pro و Leemeenal نیست.</span>
+      </footer>
+    </div>
   </div>
-</div>
-<div class="toast" role="status" aria-live="polite"></div>
-<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
-<script src="content/curriculum.js"></script>
-<script src="content/videos.js"></script>
-<script src="assets/app.js"></script>
+
+  <nav class="mobile-nav" aria-label="ناوبری موبایل">
+    <button class="mobile-nav-item is-active" data-nav="dashboard"><img src="assets/icons/today.svg" alt="">امروز</button>
+    <button class="mobile-nav-item" data-nav="path"><img src="assets/icons/path.svg" alt="">مسیر</button>
+    <button class="mobile-nav-item" data-nav="journal"><img src="assets/icons/journal.svg" alt="">ژورنال</button>
+    <button class="mobile-nav-item" data-nav="resources"><img src="assets/icons/resources.svg" alt="">منابع</button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="data/playlists.js"></script>
+  <script src="data/curriculum.js"></script>
+  <script src="data/lessons.js"></script>
+  <script src="assets/app.js"></script>
 </body>
 </html>
