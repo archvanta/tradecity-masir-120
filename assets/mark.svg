@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-labelledby="title">
+  <title id="title">مسیر ۱۲۰</title>
+  <defs><linearGradient id="brand" x1="5" y1="5" x2="43" y2="43" gradientUnits="userSpaceOnUse"><stop stop-color="#4c48ff"/><stop offset="1" stop-color="#211def"/></linearGradient></defs>
+  <rect x="2" y="2" width="44" height="44" rx="14" fill="url(#brand)"/>
+  <rect x="10" y="10" width="28" height="29" rx="7" fill="#fff"/>
+  <path d="M16 7.5v7M32 7.5v7M10.5 18.5h27" stroke="#302cff" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M16 26h5.5M16 31h3" stroke="#b3bbd1" stroke-width="2" stroke-linecap="round"/>
+  <path d="m22 30.5 3.2 3.1 7-7.5" stroke="#302cff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="33.2" cy="21.8" r="2.3" fill="#43d5ff"/>
+</svg>
